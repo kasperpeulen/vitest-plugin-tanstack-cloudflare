@@ -68,6 +68,8 @@ const saved = new Map<Binding, PropertyDescriptor | undefined>();
 
 const followed = (event: Event) => followNavigation(event, context().store);
 
+export const currentContext = (): BrowserContext | undefined => opened;
+
 /** Opens a browser context of the app, unless one is open. */
 export function openContext(): BrowserContext {
   if (opened) return opened;

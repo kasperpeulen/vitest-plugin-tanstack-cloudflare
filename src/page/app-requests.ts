@@ -1,5 +1,6 @@
 /// <reference path="./virtual.d.ts" />
 import publicFiles from "virtual:tanstack-cloudflare/public-files";
+import { isOfDevServer } from "./element-protocol.ts";
 import { PageStore } from "./page-store.ts";
 import { registry } from "./registry.ts";
 import { handleByWorker } from "./server.ts";
@@ -10,14 +11,13 @@ import { handleByWorker } from "./server.ts";
 /** The page's own `fetch`: for the dev server, and for other origins. */
 export const nativeFetch: typeof fetch = globalThis.fetch.bind(globalThis);
 
-// The origin of the app is also the origin of the dev server, which serves
-// the modules and the files of the app, and Vitest itself.
-const ofDevServer = /^\/(@|node_modules\/|src\/|__vitest)/;
-
-/** Whether the app's Worker answers `url`, and not the dev server or another origin. */
+/**
+ * Whether the app's Worker answers `url`, and not another origin, or the dev
+ * server, which has the app's origin too.
+ */
 export function isAppUrl(url: URL): boolean {
   if (url.host !== window.location.host || !/^(http|ws)s?:$/.test(url.protocol)) return false;
-  return !ofDevServer.test(url.pathname) && !publicFiles.includes(decodeURI(url.pathname));
+  return !isOfDevServer(url.pathname) && !publicFiles.includes(decodeURI(url.pathname));
 }
 
 // A page of another origin is not the app's: a browser would leave the app for

@@ -60,6 +60,22 @@ export function optimizerPlugin() {
 }
 
 /**
+ * `import.meta.env.SSR` is `true` on a server, where Vite takes this
+ * environment for a browser's. Before Vitest replaces `import.meta.env`.
+ */
+export function serverEnv(): Plugin {
+  return {
+    name: "tanstack-cloudflare:server-env",
+    enforce: "pre",
+    applyToEnvironment: ({ name }) => name === SERVER,
+    transform: {
+      filter: { code: "import.meta.env.SSR" },
+      handler: (code) => ({ code: code.replaceAll("import.meta.env.SSR", "true"), map: null }),
+    },
+  };
+}
+
+/**
  * CSS that a component imports. On a server that does nothing: the browser's
  * copy of the component adds it to the page. Here Vite would add it to the
  * document as the Worker loads, and to every page.
@@ -82,6 +98,8 @@ export function serverStyles(): Plugin {
   };
 }
 
+type TestFiles = { dir?: string; include?: string[]; setupFiles?: string | string[] };
+
 /** For the other modules of the server. Not a test file: that is the browser's, with its `fetch`. */
 export function serverCode(): Plugin {
   let isTestFile: (file: string) => boolean = () => false;
@@ -92,8 +110,10 @@ export function serverCode(): Plugin {
     applyToEnvironment: ({ name }) => name === SERVER,
     configResolved(config) {
       cacheDir = `${normalizePath(path.resolve(config.root, config.cacheDir))}/`;
-      const { include } = (config as { test?: { include?: string[] } }).test ?? {};
-      if (include) isTestFile = createFilter(include, null, { resolve: config.root });
+      const { test = {} } = config as { test?: TestFiles };
+      const { dir = config.root, include = [], setupFiles = [] } = test;
+      const files = [...include, ...[setupFiles].flat()].map((file) => path.resolve(dir, file));
+      if (files.length) isTestFile = createFilter(files);
     },
     transform: {
       filter: { code: mentions },

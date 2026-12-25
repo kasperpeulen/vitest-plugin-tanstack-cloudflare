@@ -1,0 +1,5 @@
+.box {
+  width: 123px;
+  height: 10px;
+  background: url("/api/photo?of=background");
+}

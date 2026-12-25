@@ -3,10 +3,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { normalizePath, type Plugin, type PluginOption } from "vite";
-import { optimizerPlugin, serverCode, serverCodeKey, serverStyles } from "./server-code.ts";
+import {
+  optimizerPlugin,
+  serverCode,
+  serverCodeKey,
+  serverEnv,
+  serverStyles,
+} from "./server-code.ts";
 import type { Bindings } from "../cloudflare/bindings.ts";
 import { APP, renameEnvironments, SERVER } from "./environments.ts";
 import { corePlugins } from "./core.ts";
+import { elementRequests } from "./element-requests.ts";
 import { resolveSpeedFeatures, type ModeOptions } from "./mode.ts";
 
 export type { Bindings };
@@ -54,8 +61,10 @@ const startPackages = [
 export function tanstackCloudflare(options: Options = {}): PluginOption {
   return [
     corePlugins(),
+    elementRequests(),
     page(options),
     renameEnvironments(tanstackStart(options.start)),
+    serverEnv(),
     serverStyles(),
     serverCode(),
   ];
@@ -72,6 +81,10 @@ function page(options: Options): Plugin {
       // React and every other package run what they run on a deployment.
       process.env.NODE_ENV = "production";
       const sources = `${options.start?.srcDirectory ?? "src"}/**/*.{ts,tsx,js,jsx}`;
+      // Before those of the project: their hooks after a test, which run in
+      // reverse, still have its page.
+      const test = ((config as { test?: { setupFiles?: string | string[] } }).test ??= {});
+      test.setupFiles = [local("page/setup"), ...[test.setupFiles ?? []].flat()];
       const alias = {
         "node:async_hooks": "@kasperpeulen/vitest-plugin-rsc/async-hooks",
         async_hooks: "@kasperpeulen/vitest-plugin-rsc/async-hooks",
@@ -82,10 +95,8 @@ function page(options: Options): Plugin {
       };
       return {
         resolve: { alias },
-        test: { setupFiles: [local("page/setup")] },
         environments: {
           [SERVER]: {
-            define: { "import.meta.env.SSR": "true" },
             // `worker` before what a browser gets: React's server renderer for a
             // scheduler of messages, and TanStack's code for a server.
             resolve: { conditions: ["worker", "module", "production"] },

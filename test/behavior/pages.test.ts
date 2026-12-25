@@ -1,0 +1,80 @@
+import { expect, test } from "vitest";
+import { cleanup, handleRequest, page, renderServer } from "vitest-plugin-tanstack-cloudflare/test";
+
+const box = () => getComputedStyle(page.getByTestId("box").element()).width;
+const json = async (url: string) => (await handleRequest(url)).json() as Promise<unknown>;
+
+test("shows a page of the app, and goes to another without a page load", async () => {
+  await renderServer({ url: "/" });
+  await page.getByRole("link", { name: "Styled" }).click();
+  await expect.element(page.getByRole("heading", { name: "Styled" })).toBeInTheDocument();
+  expect(location.pathname).toBe("/styled");
+});
+
+test("runs the server's code as a Worker, and the browser's as a browser", async () => {
+  await renderServer({ url: "/seen", headers: { cookie: "from=test" } });
+  const pre = document.querySelector("pre")!;
+  expect(JSON.parse(pre.textContent)).toEqual({
+    window: "undefined",
+    document: "undefined",
+    ssr: true,
+    env: "production",
+    origin: "from=test",
+  });
+  pre.click();
+  expect(JSON.parse(pre.title)).toEqual({
+    window: "object",
+    document: "object",
+    ssr: false,
+    env: "production",
+  });
+});
+
+test("keeps an HttpOnly cookie from the page, and sends it to the server", async () => {
+  await renderServer({ url: "/seen" });
+  expect(document.cookie).toBe("");
+  expect(await json("/api/headers")).toMatchObject({ cookie: "seen=yes" });
+});
+
+test("starts every test without cookies, storage or CSS of another", async () => {
+  expect(document.cookie).toBe("");
+  expect(await json("/api/headers")).not.toHaveProperty("cookie");
+  localStorage.setItem("left", "behind");
+  await cleanup();
+  await renderServer({ url: "/" });
+  expect(localStorage.length).toBe(0);
+});
+
+test.for([1, 2])("has the CSS that a component imports, visit %i", async () => {
+  await renderServer({ url: "/styled" });
+  await expect.poll(box).toBe("123px");
+});
+
+test("posts a form that no script handles, and shows the answer", async () => {
+  await renderServer({ url: "/form" });
+  await page.getByLabelText("Name").fill("Ada");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect.element(page.getByRole("heading", { name: "Hello Ada" })).toBeInTheDocument();
+  const { origin } = location;
+  const text = `application/x-www-form-urlencoded, button, ${origin}`;
+  await expect.element(page.getByText(text)).toBeInTheDocument();
+  expect(location.pathname).toBe("/api/echo");
+});
+
+test("loads another page for a link, and follows redirects with their cookies", async () => {
+  await renderServer({ url: "/form" });
+  await page.getByRole("link", { name: "Hard link" }).click();
+  await expect.element(page.getByRole("heading", { name: "Styled" })).toBeInTheDocument();
+  await renderServer({ url: "/form", ssr: true });
+  await page.getByRole("button", { name: "Leave" }).click();
+  await expect.poll(() => location.search).toBe("?left");
+  expect(document.cookie).toBe("a=1");
+  expect(await json("/api/headers")).toMatchObject({ cookie: "a=1; b=2" });
+});
+
+test("has the Worker answer an <img>, with the cookies of the page", async () => {
+  await renderServer({ url: "/", headers: { cookie: "width=30" } });
+  const image = document.body.appendChild(new Image());
+  image.src = "/api/photo?of=this-test";
+  await expect.poll(() => image.naturalWidth).toBe(30);
+});

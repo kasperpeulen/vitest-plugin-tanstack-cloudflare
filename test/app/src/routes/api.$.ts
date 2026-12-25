@@ -1,0 +1,70 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createFileRoute } from "@tanstack/react-router";
+import { waitUntil } from "cloudflare:workers";
+
+const storage = new AsyncLocalStorage<string>();
+let done: string[] = [];
+
+const html = (body: string) =>
+  new Response(`<!DOCTYPE html><html><body>${body}</body></html>`, {
+    headers: { "content-type": "text/html" },
+  });
+// As wide as the cookie says.
+const photo = (request: Request) => {
+  const width = /width=(\d+)/.exec(request.headers.get("cookie") ?? "")?.[1] ?? 20;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="10"/>`;
+};
+
+export const Route = createFileRoute("/api/$")({
+  server: {
+    handlers: {
+      GET: async ({ request, params }) => {
+        const url = new URL(request.url);
+        switch (params._splat) {
+          case "photo":
+            done.push(url.search);
+            return new Response(photo(request), { headers: { "content-type": "image/svg+xml" } });
+          case "photos":
+            return Response.json(done.splice(0).sort());
+          case "headers":
+            return Response.json(Object.fromEntries(request.headers));
+          case "leave":
+            return new Response(null, {
+              status: 302,
+              headers: [
+                ["location", "/form?left"],
+                ["set-cookie", "a=1; Path=/"],
+                ["set-cookie", "b=2; Path=/; HttpOnly"],
+              ],
+            });
+          case "store":
+            return storage.run(url.search, async () => {
+              await new Promise((resolve) => setTimeout(resolve, 5));
+              const inner = await fetch(new URL("/api/store-inner", url));
+              return Response.json([storage.getStore(), await inner.text()]);
+            });
+          case "store-inner":
+            return new Response("ok");
+          case "later":
+            waitUntil(
+              new Promise<void>((resolve) => setTimeout(resolve, 20)).then(
+                () => void done.push("later"),
+              ),
+            );
+            return new Response("soon");
+          case "fail":
+            throw new Error("The handler fails.");
+          default:
+            return new Response("Not found", { status: 404 });
+        }
+      },
+      POST: async ({ request }) => {
+        const form = await request.formData();
+        const type = request.headers.get("content-type")!.split(";")[0];
+        return html(
+          `<h1>Hello ${form.get("name")}</h1><p>${type}, ${form.get("by")}, ${request.headers.get("origin")}</p>`,
+        );
+      },
+    },
+  },
+});

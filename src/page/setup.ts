@@ -5,19 +5,28 @@ import { registry } from "./registry.ts";
 
 // The setup file of every test file, which the plugin registers.
 
+const isFirstFile = registry.speedFeatures === undefined;
 registry.speedFeatures = options.speedFeatures;
 // After the platform, which the modules of the server read as they load.
-const [{ cleanup, newBrowserContext }, { loadWorker }, { restoreBindings }, page, watch] =
-  await Promise.all([
-    import("./index.ts"),
-    import("./server.ts"),
-    import("../cloudflare/workers.ts"),
-    import("./page.ts"),
-    import("./watch-dom.ts"),
-  ]);
+const [
+  { cleanup, newBrowserContext },
+  { answerElements },
+  { loadWorker },
+  { restoreBindings },
+  page,
+  watch,
+] = await Promise.all([
+  import("./index.ts"),
+  import("./element-requests.ts"),
+  import("./server.ts"),
+  import("../cloudflare/workers.ts"),
+  import("./page.ts"),
+  import("./watch-dom.ts"),
+]);
 // In the setup file, so that its first load does not count for a test's timeout.
 await loadWorker();
 restoreBindings();
+if (isFirstFile) answerElements();
 // A change of a file reached the dev server on a connection of Vitest's own.
 page.forgetHeardVersions();
 
