@@ -98,6 +98,32 @@ export function serverStyles(): Plugin {
   };
 }
 
+/**
+ * A package that a dependency can do without, and that is not installed, like
+ * `import("@opentelemetry/api")` in a `try`. Importing it fails as the code
+ * runs, as in a Worker, where Vite would not serve the module that asks.
+ */
+export function missingPackages(): Plugin {
+  const prefix = "\0tanstack-cloudflare:missing:";
+  return {
+    name: "tanstack-cloudflare:missing-packages",
+    enforce: "post",
+    applyToEnvironment: ({ name }) => name === SERVER,
+    resolveId: {
+      order: "post",
+      filter: { id: /^[@\w]/ },
+      handler(id, importer) {
+        if (importer && normalizePath(importer).includes("/node_modules/")) return prefix + id;
+      },
+    },
+    load(id) {
+      if (!id.startsWith(prefix)) return;
+      const message = `Cannot find package "${id.slice(prefix.length)}".`;
+      return `throw new Error(${JSON.stringify(message)});`;
+    },
+  };
+}
+
 type TestFiles = { dir?: string; include?: string[]; setupFiles?: string | string[] };
 
 /** For the other modules of the server. Not a test file: that is the browser's, with its `fetch`. */

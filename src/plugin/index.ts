@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { normalizePath, type Plugin, type PluginOption } from "vite";
 import {
+  missingPackages,
   optimizerPlugin,
   serverCode,
   serverCodeKey,
@@ -35,6 +36,11 @@ const source = import.meta.url.endsWith(".ts");
 const extension = source ? "ts" : "js";
 const local = (file: string) => fileURLToPath(new URL(`../${file}.${extension}`, import.meta.url));
 
+// By its path: the app does not depend on the core itself.
+const asyncHooks = fileURLToPath(
+  import.meta.resolve("@kasperpeulen/vitest-plugin-rsc/async-hooks"),
+);
+
 const OPTIONS = "virtual:tanstack-cloudflare/options";
 const PUBLIC_FILES = "virtual:tanstack-cloudflare/public-files";
 const MAIN = "virtual:tanstack-cloudflare/main";
@@ -55,6 +61,7 @@ const startPackages = [
   "@kasperpeulen/vitest-plugin-rsc",
   "node:async_hooks",
   "async_hooks",
+  "node:stream",
 ];
 
 /** Runs a TanStack Start app on Cloudflare Workers in the tab of a Vitest Browser Mode test. */
@@ -67,6 +74,7 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
     serverEnv(),
     serverStyles(),
     serverCode(),
+    missingPackages(),
   ];
 }
 
@@ -86,8 +94,8 @@ function page(options: Options): Plugin {
       const test = ((config as { test?: { setupFiles?: string | string[] } }).test ??= {});
       test.setupFiles = [local("page/setup"), ...[test.setupFiles ?? []].flat()];
       const alias = {
-        "node:async_hooks": "@kasperpeulen/vitest-plugin-rsc/async-hooks",
-        async_hooks: "@kasperpeulen/vitest-plugin-rsc/async-hooks",
+        "node:async_hooks": asyncHooks,
+        async_hooks: asyncHooks,
         "cloudflare:workers": local("cloudflare/workers"),
         "cloudflare:workflows": local("cloudflare/workflows"),
         // TanStack's renderer imports it for Node.js, and does not use it here.
