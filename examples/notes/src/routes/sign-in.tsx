@@ -6,7 +6,8 @@ import { signIn } from "#lib/account.functions.ts";
 import { emptyForm, type FormState } from "#lib/validation.ts";
 
 export const Route = createFileRoute("/sign-in")({
-  validateSearch: (search): { "signed-out"?: 1 } => (search["signed-out"] ? { "signed-out": 1 } : {}),
+  validateSearch: (search): { "signed-out"?: 1 } =>
+    search["signed-out"] ? { "signed-out": 1 } : {},
   beforeLoad: ({ context }) => {
     if (context.user) throw redirect({ to: "/notes" });
   },

@@ -3,13 +3,19 @@
   "private": true,
   "type": "module",
   "imports": {
+    "#test/database.ts": {
+      "node": "./tests/playwright/database.ts",
+      "default": "./src/lib/db.server.ts"
+    },
     "#test/*": "./test/*",
     "#*": "./src/*"
   },
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:screenshots": "vitest run -c vitest.vrt.config.ts",
     "test:playwright": "vite build && playwright test"
   },
   "dependencies": {

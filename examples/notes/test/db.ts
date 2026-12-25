@@ -1,13 +1,13 @@
 import { asc, eq, inArray } from "drizzle-orm";
-import { db } from "#lib/db.server.ts";
 import { hashPassword } from "#lib/password.ts";
 import { notes, sessions, users, type User } from "#lib/schema.ts";
+import { db } from "#test/database.ts";
 import type { Person } from "./people.ts";
 
-// For the tests of both runners: the app's own `db`, which is PGlite in the
-// page for Vitest (lib/__mocks__/db.ts) and Postgres in Docker for Playwright.
-// Nothing empties it between tests: each test reads the rows of its own
-// users, and takes the ids of its notes from the rows `seedNotes()` returns.
+// For the tests of both runners: the app's own `db` for Vitest, whose tests run
+// next to the Worker, and the Worker's database over HTTP for Playwright, whose
+// tests run in Node.js (`#test/database.ts` in package.json).
+// Each Vitest test starts with an empty database. Playwright's share one.
 
 /** A user with this password, as after signing up. */
 export async function createUser(person: Person): Promise<User> {

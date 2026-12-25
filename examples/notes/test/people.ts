@@ -1,7 +1,4 @@
-// The people of the tests of both runners. Nothing empties the database
-// between tests, and Playwright's workers share it, so a test signs up and
-// signs in as people of its own: `person(ada)`, Ada with an email no other
-// test has.
+// The people of the tests of both runners.
 
 export type Person = { name: string; email: string; password: string };
 
@@ -17,8 +14,8 @@ export const grace: Person = {
 };
 
 /**
- * The person with an email of their own, `ada+<a UUID>@example.com`: the same
- * name and password.
+ * For Playwright, whose tests share one database: the person with an email of
+ * their own, `ada+<a UUID>@example.com`.
  */
 export function person(base: Person): Person {
   const [local, domain] = base.email.split("@");
