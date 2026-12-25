@@ -106,9 +106,7 @@ export async function loadDocument(
   const runnerAdopted = Array.from(document.adoptedStyleSheets);
   const runnerScripts = new Set(document.querySelectorAll("script"));
   const before = new Set<Node>(
-    [...document.head.childNodes, ...runnerBody.childNodes].filter(
-      (node) => !keptNodes.has(node),
-    ),
+    [...document.head.childNodes, ...runnerBody.childNodes].filter((node) => !keptNodes.has(node)),
   );
   const brought = new Set<Node>();
   const parked: Node[] = [];
@@ -155,7 +153,9 @@ export async function loadDocument(
   const page = new DOMParser().parseFromString(html, "text/html");
   const loaded = (parent: Element) =>
     Promise.race([
-      Promise.all(Array.from(parent.querySelectorAll("link")).filter(isStylesheet).map(stylesheetLoaded)),
+      Promise.all(
+        Array.from(parent.querySelectorAll("link")).filter(isStylesheet).map(stylesheetLoaded),
+      ),
       left,
     ]);
   // Before the page is in the document, which resolves its relative URLs
@@ -176,7 +176,7 @@ export async function loadDocument(
 
   // The page shows, in place of what was there, in one go.
   for (const node of runnerBody.childNodes) before.add(node);
-  for (const node of [...document.head.childNodes]) {
+  for (const node of Array.from(document.head.childNodes)) {
     if (!before.has(node) || staysDuringPage(node)) continue;
     parked.push(node);
     node.remove();

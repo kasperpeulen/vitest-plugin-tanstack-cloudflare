@@ -31,7 +31,8 @@ export const serverCodeKey = { __tanstack_cloudflare_server_code__: JSON.stringi
 
 const own = normalizePath(fileURLToPath(new URL("../", import.meta.url)));
 // What runs the tests, and the core: none of it is the app's.
-const ofTests = /\/node_modules\/(@?vitest|vite|@kasperpeulen|@sqlite\.org|chai|tinyspy|tinyrainbow|expect-type|loupe|@testing-library)(\/|-)/;
+const ofTests =
+  /\/node_modules\/(@?vitest|vite|@kasperpeulen|@sqlite\.org|chai|tinyspy|tinyrainbow|expect-type|loupe|@testing-library)(\/|-)/;
 const mentions = /\bawait\b|\btypeof\b|\bfetch\b|\bRequest\b|\bResponse\b/;
 
 async function compile(code: string, id: string) {
@@ -69,7 +70,10 @@ export function serverStyles(): Plugin {
     enforce: "post",
     applyToEnvironment: ({ name }) => name === SERVER,
     transform: {
-      filter: { id: /\.(css|less|sass|scss|styl|stylus|pcss|postcss)($|\?)/, code: /__vite__updateStyle\(/ },
+      filter: {
+        id: /\.(css|less|sass|scss|styl|stylus|pcss|postcss)($|\?)/,
+        code: /__vite__updateStyle\(/,
+      },
       handler: (code) => ({
         code: code.replace("__vite__updateStyle(__vite__id, __vite__css)", ""),
         map: null,
@@ -80,7 +84,7 @@ export function serverStyles(): Plugin {
 
 /** For the other modules of the server. Not a test file: that is the browser's, with its `fetch`. */
 export function serverCode(): Plugin {
-  let isTestFile = (_: string) => false;
+  let isTestFile: (file: string) => boolean = () => false;
   let cacheDir = "";
   return {
     name: "tanstack-cloudflare:server-code",
@@ -95,7 +99,8 @@ export function serverCode(): Plugin {
       filter: { code: mentions },
       handler(code, id) {
         const file = normalizePath(id.replace(/\?.*$/, ""));
-        if (!/\.[cm]?[jt]sx?$/.test(file) || file.startsWith(own) || file.startsWith(cacheDir)) return;
+        if (!/\.[cm]?[jt]sx?$/.test(file) || file.startsWith(own) || file.startsWith(cacheDir))
+          return;
         if (ofTests.test(file) || isTestFile(file)) return;
         return compile(code, id);
       },

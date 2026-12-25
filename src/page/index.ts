@@ -6,6 +6,7 @@ import { leavePage, openPage } from "./page.ts";
 import { registry } from "./registry.ts";
 
 export { page, type Locator } from "@kasperpeulen/dom-locators";
+export { runDurableObjectAlarm } from "../cloudflare/durable-objects.ts";
 export { snapshot } from "../cloudflare/workers.ts";
 
 export interface RenderServerOptions {
@@ -39,9 +40,7 @@ export interface RenderServerResult {
  *
  * Resolves once the page has rendered.
  */
-export async function renderServer(
-  options: RenderServerOptions = {},
-): Promise<RenderServerResult> {
+export async function renderServer(options: RenderServerOptions = {}): Promise<RenderServerResult> {
   const { store } = openContext();
   const headers = new Headers(options.headers);
   const cookie = headers.get("cookie");

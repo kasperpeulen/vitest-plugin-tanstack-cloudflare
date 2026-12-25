@@ -29,6 +29,24 @@ class DurableObjectId {
   }
 }
 
+const states = new WeakMap<object, () => Promise<DurableObjectState>>();
+
+/**
+ * Runs the alarm of a Durable Object now, if it has set one, and says whether
+ * it had. An alarm never goes off by itself, so no test waits for one, or
+ * gets the one of another. As in `cloudflare:test`.
+ */
+export async function runDurableObjectAlarm(object: object): Promise<boolean> {
+  const open = states.get(object);
+  if (!open) throw new TypeError("runDurableObjectAlarm() takes the stub of a Durable Object.");
+  const { storage, instance } = await open();
+  if ((await storage.getAlarm()) === null) return false;
+  await storage.deleteAlarm();
+  if (!instance.alarm) throw new Error("The Durable Object has no alarm() handler.");
+  await instance.alarm({ retryCount: 0, isRetry: false });
+  return true;
+}
+
 const hex = (text: string) => md5(new TextEncoder().encode(text));
 
 export class DurableObjectNamespace {
@@ -51,7 +69,6 @@ export class DurableObjectNamespace {
   }
 
   reset(): void {
-    for (const state of this.#objects.values()) state.stop();
     this.#objects.clear();
   }
 
@@ -61,9 +78,7 @@ export class DurableObjectNamespace {
 
   idFromString(id: string) {
     if (!/^[0-9a-f]{64}$/.test(id)) {
-      throw new TypeError(
-        "Invalid Durable Object ID: must be 64 hex digits",
-      );
+      throw new TypeError("Invalid Durable Object ID: must be 64 hex digits");
     }
     return new DurableObjectId(id);
   }
@@ -78,7 +93,9 @@ export class DurableObjectNamespace {
 
   get(id: DurableObjectId) {
     // Not made before the first call, as in workerd.
-    return stub(async () => (await this.#open(id)).instance, { id, name: id.name });
+    const object = stub(async () => (await this.#open(id)).instance, { id, name: id.name });
+    states.set(object, () => this.#open(id));
+    return object;
   }
 
   async #open(id: DurableObjectId): Promise<DurableObjectState> {
@@ -106,11 +123,7 @@ export class DurableObjectState {
   constructor(id: DurableObjectId, track: (work: unknown) => void) {
     this.id = id;
     this.waitUntil = track;
-    this.storage = new DurableObjectStorage(() => this.instance.alarm?.({ retryCount: 0, isRetry: false }));
-  }
-
-  stop(): void {
-    void this.storage.deleteAlarm();
+    this.storage = new DurableObjectStorage();
   }
 
   blockConcurrencyWhile<T>(run: () => Promise<T>): Promise<T> {
@@ -154,17 +167,18 @@ export class DurableObjectState {
   }
 }
 
-type ListOptions = { prefix?: string; start?: string; end?: string; limit?: number; reverse?: boolean };
+type ListOptions = {
+  prefix?: string;
+  start?: string;
+  end?: string;
+  limit?: number;
+  reverse?: boolean;
+};
 
 class DurableObjectStorage {
   #values = new Map<string, unknown>();
-  #alarm: { time: number; timer: ReturnType<typeof setTimeout> } | undefined;
-  readonly #ring: () => unknown;
+  #alarm: number | null = null;
   #sqlite: Sqlite | undefined;
-
-  constructor(ring: () => unknown) {
-    this.#ring = ring;
-  }
 
   readonly sql = {
     exec: (query: string, ...params: unknown[]) => {
@@ -195,7 +209,9 @@ class DurableObjectStorage {
   async get(key: string | string[]): Promise<unknown> {
     if (!Array.isArray(key)) return structuredClone(this.#values.get(key));
     return new Map(
-      key.filter((it) => this.#values.has(it)).map((it) => [it, structuredClone(this.#values.get(it))]),
+      key
+        .filter((it) => this.#values.has(it))
+        .map((it) => [it, structuredClone(this.#values.get(it))]),
     );
   }
 
@@ -224,28 +240,21 @@ class DurableObjectStorage {
       )
       .sort();
     if (reverse) keys.reverse();
-    return new Map(keys.slice(0, limit).map((key) => [key, structuredClone(this.#values.get(key))]));
+    return new Map(
+      keys.slice(0, limit).map((key) => [key, structuredClone(this.#values.get(key))]),
+    );
   }
 
   async getAlarm(): Promise<number | null> {
-    return this.#alarm?.time ?? null;
+    return this.#alarm;
   }
 
   async setAlarm(at: number | Date): Promise<void> {
-    await this.deleteAlarm();
-    const time = Number(at);
-    const timer = setTimeout(() => void this.ring(), Math.max(0, time - Date.now()));
-    this.#alarm = { time, timer };
+    this.#alarm = Number(at);
   }
 
   async deleteAlarm(): Promise<void> {
-    clearTimeout(this.#alarm?.timer);
-    this.#alarm = undefined;
-  }
-
-  async ring(): Promise<void> {
-    await this.deleteAlarm();
-    await this.#ring();
+    this.#alarm = null;
   }
 
   async sync(): Promise<void> {}

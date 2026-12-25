@@ -62,9 +62,7 @@ export class Sqlite {
       try {
         const bound = i === statements.length - 1 ? params : [];
         if (bound.length !== statement.parameterCount) {
-          throw new Error(
-            `Wrong number of parameter bindings for SQL query.`,
-          );
+          throw new Error(`Wrong number of parameter bindings for SQL query.`);
         }
         if (bound.length) statement.bind(bound as BindableValue[]);
         columns = statement.columnCount ? statement.getColumnNames() : [];

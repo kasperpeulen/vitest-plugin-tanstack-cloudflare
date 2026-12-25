@@ -26,8 +26,7 @@ export type { Mode, SpeedOptions } from "./mode.ts";
 
 const source = import.meta.url.endsWith(".ts");
 const extension = source ? "ts" : "js";
-const local = (file: string) =>
-  fileURLToPath(new URL(`../${file}.${extension}`, import.meta.url));
+const local = (file: string) => fileURLToPath(new URL(`../${file}.${extension}`, import.meta.url));
 
 const OPTIONS = "virtual:tanstack-cloudflare/options";
 const PUBLIC_FILES = "virtual:tanstack-cloudflare/public-files";
@@ -77,6 +76,7 @@ function page(options: Options): Plugin {
         "node:async_hooks": "@kasperpeulen/vitest-plugin-rsc/async-hooks",
         async_hooks: "@kasperpeulen/vitest-plugin-rsc/async-hooks",
         "cloudflare:workers": local("cloudflare/workers"),
+        "cloudflare:workflows": local("cloudflare/workflows"),
         // TanStack's renderer imports it for Node.js, and does not use it here.
         "node:stream": local("page/node-stream"),
       };

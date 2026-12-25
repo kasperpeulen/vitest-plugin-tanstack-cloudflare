@@ -5,7 +5,12 @@ import { registry } from "../page/registry.ts";
 // In the app's browser code: runs its client entry, Start's own or
 // `src/client.tsx`, as a page load does. After client.tsx of e2e-stories.
 
-type InternalRoot = { current: { child: unknown }; pendingLanes: number; suspendedLanes: number; pingedLanes: number };
+type InternalRoot = {
+  current: { child: unknown };
+  pendingLanes: number;
+  suspendedLanes: number;
+  pingedLanes: number;
+};
 
 /** What a page of the app added to the document. */
 export type Started = {

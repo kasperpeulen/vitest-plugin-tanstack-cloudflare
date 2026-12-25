@@ -27,14 +27,34 @@
   "exports": {
     ".": "./src/plugin/index.ts",
     "./test": "./src/page/index.ts",
-    "./screenshots": "./src/vrt/screenshots.ts",
-    "./vrt-browser": "./src/vrt/browser.ts",
-    "./internal/*": "./src/*.ts",
+    "./screenshots": "./src/vrt/index.ts",
     "./package.json": "./package.json"
   },
-  "packageManager": "pnpm@12.18.0",
-  "engines": {
-    "node": ">=24"
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/plugin/index.d.ts",
+        "default": "./dist/plugin/index.js"
+      },
+      "./test": {
+        "types": "./dist/page/index.d.ts",
+        "default": "./dist/page/index.js"
+      },
+      "./screenshots": {
+        "types": "./dist/vrt/index.d.ts",
+        "default": "./dist/vrt/index.js"
+      },
+      "./package.json": "./package.json"
+    }
+  },
+  "scripts": {
+    "check": "oxfmt --check && oxlint --deny-warnings && tsc --noEmit && pnpm --filter notes typecheck",
+    "fix": "oxfmt && oxlint --fix"
+  },
+  "dependencies": {
+    "@kasperpeulen/dom-locators": "0.1.0-alpha.0",
+    "@kasperpeulen/vitest-plugin-rsc": "0.1.0-alpha.3",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",
@@ -58,43 +78,29 @@
     "vite": "^8.4.6",
     "vitest": "5.1.2"
   },
-  "dependencies": {
-    "@kasperpeulen/dom-locators": "0.1.0-alpha.0",
-    "@kasperpeulen/vitest-plugin-rsc": "0.1.0-alpha.3",
-    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
-    "magic-string": "^1.5.3"
-  },
-  "publishConfig": {
-    "exports": {
-      ".": {
-        "types": "./dist/plugin/index.d.ts",
-        "default": "./dist/plugin/index.js"
-      },
-      "./test": {
-        "types": "./dist/page/index.d.ts",
-        "default": "./dist/page/index.js"
-      },
-      "./locators": {
-        "types": "./dist/locators/index.d.ts",
-        "default": "./dist/locators/index.js"
-      },
-      "./screenshots": {
-        "types": "./dist/vrt/screenshots.d.ts",
-        "default": "./dist/vrt/screenshots.js"
-      },
-      "./vrt-browser": {
-        "types": "./dist/vrt/browser.d.ts",
-        "default": "./dist/vrt/browser.js"
-      },
-      "./package.json": "./package.json"
-    }
-  },
   "peerDependencies": {
     "@tanstack/react-router": ">=1.171.0",
     "@tanstack/react-start": ">=1.170.0",
+    "@vitest/browser-playwright": ">=5.1.0",
     "react": ">=19",
     "react-dom": ">=19",
     "vite": ">=8.4.0",
     "vitest": ">=5.1.0"
-  }
+  },
+  "peerDependenciesMeta": {
+    "@vitest/browser-playwright": {
+      "optional": true
+    }
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "^26.0.0",
+      "onFail": "warn"
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.18.0"
 }

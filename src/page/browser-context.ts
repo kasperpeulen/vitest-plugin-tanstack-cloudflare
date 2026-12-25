@@ -24,10 +24,14 @@ const context = () => {
 };
 
 const contextFetch = pageFetch(() => context().store);
-const webSocket = connectWebSockets(isAppUrl, (request) => handleByWorker(request), () => {
-  const cookie = context().store.cookieHeader();
-  return new Headers({ origin: window.location.origin, ...(cookie && { cookie }) });
-});
+const webSocket = connectWebSockets(
+  isAppUrl,
+  (request) => handleByWorker(request),
+  () => {
+    const cookie = context().store.cookieHeader();
+    return new Headers({ origin: window.location.origin, ...(cookie && { cookie }) });
+  },
+);
 
 type Binding = { target: object; name: string; own: PropertyDescriptor };
 const value = (value: unknown) => ({

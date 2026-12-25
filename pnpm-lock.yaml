@@ -175,9 +175,6 @@ importers:
       '@sqlite.org/sqlite-wasm':
         specifier: 3.55.0-build1
         version: 3.55.0-build1
-      magic-string:
-        specifier: ^1.5.3
-        version: 1.5.3
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: ^1.13.2

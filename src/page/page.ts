@@ -160,7 +160,11 @@ async function startPage(
   if (!app) {
     await checkFetchedModules();
     const runner = createEnvironmentRunner(BROWSER);
-    const own = { runner, modules: await versionOfModules(BROWSER), releases: [() => void runner.close()] };
+    const own = {
+      runner,
+      modules: await versionOfModules(BROWSER),
+      releases: [() => void runner.close()],
+    };
     if (hydrates) page.defer(() => releaseAll(own.releases));
     else kept = own;
     app = own;
@@ -209,7 +213,7 @@ function forgetRouter({ evaluatedModules }: ModuleRunner): void {
       if (node) forget(node);
     }
   };
-  for (const module of [...evaluatedModules.idToModuleMap.values()]) {
+  for (const module of evaluatedModules.idToModuleMap.values()) {
     if (/\/react-start-client\/.*\/StartClient\.js$/.test(module.file)) forget(module);
   }
 }

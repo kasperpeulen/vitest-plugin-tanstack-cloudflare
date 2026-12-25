@@ -1,0 +1,8 @@
+{
+  "ignorePatterns": ["**/routeTree.gen.ts", "**/.cloudflare/**"],
+  "rules": {
+    "no-empty-pattern": "off",
+    "typescript/triple-slash-reference": "off",
+    "no-unused-private-class-members": "off"
+  }
+}

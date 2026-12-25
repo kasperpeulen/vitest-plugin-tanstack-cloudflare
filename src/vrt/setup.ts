@@ -1,0 +1,107 @@
+import { afterEach, expect } from "vitest";
+import { commands, page } from "vitest/browser";
+import { registry } from "../page/registry.ts";
+import { waitForAssets } from "./assets.ts";
+
+// Compares the page that a test leaves open with its screenshots, before the
+// plugin closes it. A test asserts the state it leaves the page in: this only
+// waits for what an assertion does not cover, what is still loading. After
+// .storybook/vitest.setup.ts of mealdrop-lfs.
+
+declare module "vitest/browser" {
+  interface BrowserCommands {
+    parkPointer: () => Promise<void>;
+  }
+}
+
+// A small phone, and a common small laptop.
+const mobile = { name: "mobile", width: 390, height: 844 };
+const viewports = [mobile, { name: "desktop", width: 1366, height: 768 }];
+
+const style = document.createElement("style");
+style.textContent = `
+  *, *::before, *::after {
+    animation: none !important;
+    caret-color: transparent !important;
+    scroll-behavior: auto !important;
+    transition-property: none !important;
+  }
+`;
+document.head.append(style);
+
+// A test's own timers and frames may be fake.
+const requestFrame = window.requestAnimationFrame.bind(window);
+
+// A task after every one that the page has queued: React schedules its work
+// with the same tasks.
+function afterQueuedTasks(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(undefined);
+  });
+}
+
+// The page reacts to a new size in the next rendering step, and React in the
+// tasks after it. Twice: the ResizeObservers of that step come after its
+// frame's callbacks.
+async function afterRenderingStep(): Promise<void> {
+  await new Promise((resolve) => requestFrame(resolve));
+  await afterQueuedTasks();
+  await afterQueuedTasks();
+}
+
+// The height of the page at the height of the viewport, the larger of the two.
+function measureHeight(frame: HTMLElement, height: number): number {
+  frame.style.height = `${height}px`;
+  return Math.max(height, document.documentElement.scrollHeight, document.body.scrollHeight);
+}
+
+// The viewport as tall as the page, so the capture shows all of it. Right
+// after a resize Chromium can capture the size before it, so the page gets
+// its full height before the rendering step. What loads or renders in that
+// step can change the height once more.
+async function sizeViewport({ width, height }: typeof mobile): Promise<void> {
+  const frame = window.frameElement as HTMLElement;
+  const frameStyle = frame.style.cssText;
+  const resized = window.innerWidth !== width;
+  try {
+    frame.style.width = `${width}px`;
+    let full = measureHeight(frame, height);
+    for (let count = 0; count < 3; count++) {
+      frame.style.height = `${full}px`;
+      await page.viewport(width, full);
+      await afterRenderingStep();
+      await waitForAssets(resized);
+      const now = measureHeight(frame, height);
+      frame.style.height = `${full}px`;
+      if (now === full) return;
+      full = now;
+    }
+  } finally {
+    frame.style.cssText = frameStyle;
+  }
+}
+
+function fullName(task: { name: string; suite?: { name: string } }): string {
+  return task.suite?.name ? `${fullName(task.suite)} ${task.name}` : task.name;
+}
+
+afterEach(async ({ task }) => {
+  // A failed test leaves no state worth a reference, and others no page.
+  if (task.result?.state === "fail" || !registry.page) return;
+  await commands.parkPointer();
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  window.scrollTo(0, 0);
+  try {
+    for (const viewport of viewports) {
+      await sizeViewport(viewport);
+      await expect.soft(page).toMatchScreenshot(`${fullName(task)} ${viewport.name}`);
+    }
+  } finally {
+    await page.viewport(mobile.width, mobile.height);
+  }
+});

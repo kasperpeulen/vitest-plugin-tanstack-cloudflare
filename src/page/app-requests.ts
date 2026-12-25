@@ -1,3 +1,4 @@
+/// <reference path="./virtual.d.ts" />
 import publicFiles from "virtual:tanstack-cloudflare/public-files";
 import { PageStore } from "./page-store.ts";
 import { registry } from "./registry.ts";
@@ -126,9 +127,7 @@ function unlessAborted(answer: Promise<Response>, signal: AbortSignal): Promise<
     };
     if (signal.aborted) return abort();
     signal.addEventListener("abort", abort, { once: true });
-    answer
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener("abort", abort));
+    answer.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
   });
 }
 

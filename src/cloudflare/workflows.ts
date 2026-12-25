@@ -1,9 +1,17 @@
 // Workflows in the page. An instance starts at once, its steps run one after
 // the other, and nothing waits: a `sleep` is over at once, and a step that
-// fails is tried again without its delay.
+// fails is tried again without its delay. Also `cloudflare:workflows`, for the
+// one class it exports.
 
 type Event = { payload: unknown; timestamp: Date; instanceId: string; workflowName: string };
-type Config = { retries?: { limit: number } };
+type Config = { retries?: { limit: number; delay?: unknown }; timeout?: unknown };
+type StepContext = { step: { name: string; count: number }; attempt: number; config: Config };
+type Rollback = {
+  rollback(of: { ctx: StepContext; error: Error; output: unknown }): Promise<void>;
+  rollbackConfig?: Config;
+};
+/** Undoes a step of the workflow that failed. */
+type Undo = (error: Error) => Promise<unknown>;
 type Run = { run(event: Event, step: WorkflowStep): Promise<unknown> };
 export type WorkflowClass = new (context: unknown, env: unknown) => Run;
 type Status = { status: string; output?: unknown; error?: { name: string; message: string } };
@@ -75,6 +83,7 @@ class WorkflowInstance {
   #status: Status = { status: "queued" };
   #events: { type: string; payload: unknown }[] = [];
   #waiting = new Map<string, (payload: unknown) => void>();
+  #undo: Undo[] = [];
 
   constructor(id: string) {
     this.id = id;
@@ -83,13 +92,28 @@ class WorkflowInstance {
   async start(run: (step: WorkflowStep) => Promise<unknown>): Promise<void> {
     // After `create()` has answered.
     await Promise.resolve();
-    this.#status = { status: "running" };
+    this.#set({ status: "running" });
     try {
-      const output = await run(new WorkflowStep((type) => this.#event(type)));
-      this.#status = { status: "complete", output };
+      const output = await run(new WorkflowStep((type) => this.#event(type), this.#undo));
+      this.#set({ status: "complete", output });
     } catch (error) {
+      await this.#rollback(error as Error);
       const { name, message } = error as Error;
-      this.#status = { status: "errored", error: { name, message } };
+      this.#set({ status: "errored", error: { name, message } });
+    }
+  }
+
+  // One that was terminated stays so.
+  #set(status: Status): void {
+    if (this.#status.status !== "terminated") this.#status = status;
+  }
+
+  // The last step that started first. One that cannot be undone ends it.
+  async #rollback(error: Error): Promise<void> {
+    try {
+      for (const undo of this.#undo.splice(0).reverse()) await undo(error);
+    } catch (failed) {
+      console.error(failed);
     }
   }
 
@@ -100,40 +124,68 @@ class WorkflowInstance {
   async sendEvent({ type, payload }: { type: string; payload?: unknown }): Promise<void> {
     const waiting = this.#waiting.get(type);
     this.#waiting.delete(type);
+    if (waiting) this.#set({ status: "running" });
     if (waiting) waiting(payload);
     else this.#events.push({ type, payload });
   }
 
-  async terminate(): Promise<void> {
+  async terminate({ rollback = false } = {}): Promise<void> {
+    if (rollback) await this.#rollback(new Error("The instance was terminated."));
     this.#status = { status: "terminated" };
   }
 
   #event(type: string): Promise<unknown> {
     const index = this.#events.findIndex((event) => event.type === type);
     if (index !== -1) return Promise.resolve(this.#events.splice(index, 1)[0]!.payload);
-    this.#status = { status: "waiting" };
+    this.#set({ status: "waiting" });
     return new Promise((resolve) => this.#waiting.set(type, resolve));
+  }
+}
+
+// What a step has when its config leaves it out.
+const defaults = {
+  retries: { limit: 5, delay: 10_000, backoff: "exponential" },
+  timeout: "10 minutes",
+};
+
+async function attempt<T>(config: Config | undefined, run: (attempt: number) => Promise<T>) {
+  const { limit } = config?.retries ?? defaults.retries;
+  for (let count = 1; ; count++) {
+    try {
+      return await run(count);
+    } catch (error) {
+      if ((error as Error)?.name === "NonRetryableError" || count > limit) throw error;
+    }
   }
 }
 
 class WorkflowStep {
   readonly #event: (type: string) => Promise<unknown>;
+  readonly #undo: Undo[];
+  #counts = new Map<string, number>();
 
-  constructor(event: (type: string) => Promise<unknown>) {
+  constructor(event: (type: string) => Promise<unknown>, undo: Undo[]) {
     this.#event = event;
+    this.#undo = undo;
   }
 
-  async do<T>(name: string, ...args: [() => Promise<T>] | [Config, (context: object) => Promise<T>]) {
-    const run = args.at(-1) as (context: object) => Promise<T>;
-    const retries = args.length === 2 ? (args[0] as Config).retries?.limit : undefined;
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return structuredClone(await run({ attempt, step: { name, count: 1 } }));
-      } catch (error) {
-        const final = (error as Error)?.name === "NonRetryableError";
-        if (final || attempt > (retries ?? 5)) throw error;
-      }
+  /** `do(name, run)`, with a config before `run`, and how to roll the step back after it. */
+  async do<T>(name: string, ...args: unknown[]): Promise<T> {
+    const config = typeof args[0] === "function" ? undefined : (args.shift() as Config);
+    const [run, options] = args as [(context: StepContext) => Promise<T>, Rollback?];
+    const count = (this.#counts.get(name) ?? 0) + 1;
+    this.#counts.set(name, count);
+    const context = { step: { name, count }, attempt: 1, config: { ...defaults, ...config } };
+    let output: T | undefined;
+    if (options?.rollback) {
+      this.#undo.push((error) =>
+        attempt(options.rollbackConfig, () => options.rollback({ ctx: context, error, output })),
+      );
     }
+    return (output = await attempt(config, async (count) => {
+      context.attempt = count;
+      return structuredClone(await run(context));
+    }));
   }
 
   async sleep(_name: string, _duration: string | number): Promise<void> {}

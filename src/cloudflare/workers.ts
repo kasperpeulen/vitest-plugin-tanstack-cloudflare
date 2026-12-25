@@ -1,3 +1,4 @@
+/// <reference path="../page/virtual.d.ts" />
 import { SequentialAsyncLocalStorage } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage";
 // `cloudflare:workers` in the page: `env` and `exports` of the app's Worker,
 // and the classes that it extends.
@@ -106,12 +107,24 @@ const exported = <T>(name: string) => {
 const durableObject = (name: string) =>
   once(namespaces, name, () =>
     own(
-      new DurableObjectNamespace(name, () => exported<DurableObjectClass>(name), () => env, trackInBackground),
+      new DurableObjectNamespace(
+        name,
+        () => exported<DurableObjectClass>(name),
+        () => env,
+        trackInBackground,
+      ),
     ),
   );
 const workflow = (name: string) =>
   once(workflows, name, () =>
-    own(new Workflow(name, () => exported<WorkflowClass>(name), () => env, trackInBackground)),
+    own(
+      new Workflow(
+        name,
+        () => exported<WorkflowClass>(name),
+        () => env,
+        trackInBackground,
+      ),
+    ),
   );
 
 const context = (work?: RequestWork) => ({
@@ -153,7 +166,8 @@ function createBindings(
     env[name] = database;
   }
   for (const name of r2) env[name] = own(new R2Bucket());
-  for (const [name, limit] of Object.entries(rateLimits ?? {})) env[name] = own(new RateLimit(limit));
+  for (const [name, limit] of Object.entries(rateLimits ?? {}))
+    env[name] = own(new RateLimit(limit));
   for (const [name, className] of Object.entries(durableObjects ?? {})) {
     env[name] = durableObject(className);
   }

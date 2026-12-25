@@ -5,6 +5,11 @@ import { registry } from "../page/registry.ts";
 
 const page = globalThis;
 
+const bufferOf = (data: ArrayBuffer | ArrayBufferView) =>
+  data instanceof ArrayBuffer
+    ? data
+    : (new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice().buffer as ArrayBuffer);
+
 export class WorkerWebSocket extends EventTarget {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
@@ -34,7 +39,8 @@ export class WorkerWebSocket extends EventTarget {
     if (this.readyState !== WorkerWebSocket.OPEN) {
       throw new TypeError("Can't call WebSocket send() after close().");
     }
-    const data = typeof message === "string" ? message : new Uint8Array(message as ArrayBuffer).slice().buffer;
+    // A copy, as the sender can go on writing to its own.
+    const data = typeof message === "string" ? message : structuredClone(bufferOf(message));
     this.#peer!.#receive(() => this.#peer!.#message(data));
   }
 

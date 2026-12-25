@@ -1,6 +1,4 @@
-import {
-  asyncFunctionHooks,
-} from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage";
+import { asyncFunctionHooks } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage";
 import { WebSocketPair, WebSocketRequestResponsePair } from "../cloudflare/web-sockets.ts";
 import { registry } from "./registry.ts";
 
