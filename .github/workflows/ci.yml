@@ -13,10 +13,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The repository variable RUNNER says where: `ubicloud-standard-4`. Else GitHub's own.
 jobs:
   check:
     name: Format, lint and types
-    runs-on: ubicloud-standard-2
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,7 +27,7 @@ jobs:
 
   test:
     name: 500 tests, ${{ matrix.mode }} mode
-    runs-on: ubicloud-standard-4
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -41,9 +42,20 @@ jobs:
         env:
           TANSTACK_CLOUDFLARE_MODE: ${{ matrix.mode }}
 
+  conformance:
+    name: The bindings, in the tab and in workerd
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with: { cache: true, require-lockfile: true }
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm test
+
   screenshots:
     name: 1000 screenshots, to the pixel
-    runs-on: ubicloud-standard-4
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
