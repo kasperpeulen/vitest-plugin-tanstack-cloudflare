@@ -34,11 +34,13 @@ export type { Mode, SpeedOptions } from "./mode.ts";
 
 const source = import.meta.url.endsWith(".ts");
 const extension = source ? "ts" : "js";
+const own = normalizePath(fileURLToPath(new URL("../", import.meta.url)));
 const local = (file: string) => fileURLToPath(new URL(`../${file}.${extension}`, import.meta.url));
 
-// By its path: the app does not depend on the core itself.
+// By its path, as the app does not depend on the core itself. Node.js resolves
+// the one for Node.js, and this is the one for a page, next to it.
 const asyncHooks = fileURLToPath(
-  import.meta.resolve("@kasperpeulen/vitest-plugin-rsc/async-hooks"),
+  new URL("./async-hooks.js", import.meta.resolve("@kasperpeulen/vitest-plugin-rsc/async-hooks")),
 );
 
 const OPTIONS = "virtual:tanstack-cloudflare/options";
@@ -49,7 +51,8 @@ const SERVER_ENTRY = "virtual:tanstack-start-server-entry";
 const START_MANIFEST = "tanstack-start-manifest:v";
 const SERVER_FN_RESOLVER = "#tanstack-start-server-fn-resolver";
 
-// What TanStack's compiler has to see, so Vite does not bundle it ahead.
+// What TanStack's compiler has to see, and what this package puts in the place
+// of a module: Vite does not bundle these ahead.
 const startPackages = [
   "virtual:tanstack-start-client-entry",
   SERVER_ENTRY,
@@ -62,6 +65,8 @@ const startPackages = [
   "node:async_hooks",
   "async_hooks",
   "node:stream",
+  "cloudflare:workers",
+  "cloudflare:workflows",
 ];
 
 /** Runs a TanStack Start app on Cloudflare Workers in the tab of a Vitest Browser Mode test. */
@@ -137,6 +142,11 @@ function page(options: Options): Plugin {
       order: "pre",
       handler(id, importer) {
         if ([OPTIONS, MAIN, PUBLIC_FILES].includes(id)) return `\0${id}`;
+        // A file of this package under one URL. Vite adds the version of the
+        // dependencies to some imports of a file in `node_modules`, which
+        // would give the bindings of the test and the Worker's a copy each.
+        const file = path.posix.resolve(path.posix.dirname(importer ?? "/"), id);
+        if (/^[./]/.test(id) && file.startsWith(own)) return file;
         // Without the `#`, which would start the fragment of a URL.
         if (id === SERVER_FN_RESOLVER && this.environment.name === SERVER) {
           return "\0virtual:tanstack-cloudflare/server-functions";
