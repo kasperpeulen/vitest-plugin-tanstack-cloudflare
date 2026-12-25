@@ -48,7 +48,8 @@
     }
   },
   "scripts": {
-    "check": "oxfmt --check && oxlint --deny-warnings && tsc --noEmit && pnpm --filter notes typecheck",
+    "test": "vitest run -c test/vitest.config.ts",
+    "check": "oxfmt --check && oxlint --deny-warnings && tsc && tsc -p test && pnpm --filter notes typecheck",
     "fix": "oxfmt && oxlint --fix"
   },
   "dependencies": {

@@ -1,3 +1,5 @@
+import { registry } from "../page/registry.ts";
+
 // A stub of a Durable Object or an entrypoint: every method is a call over
 // Workers RPC, so it returns a promise, and what goes over it is a copy.
 
@@ -13,7 +15,8 @@ export function stub(open: () => Promise<object>, own: Record<string, unknown> =
         const object = (await open()) as Methods;
         if (name === "fetch") {
           const [input, init] = args as [RequestInfo, RequestInit?];
-          const request = input instanceof Request && !init ? input : new Request(input, init);
+          const request =
+            input instanceof registry.Request && !init ? input : new registry.Request(input, init);
           return (object.fetch as (request: Request) => unknown)(request);
         }
         const method = object[name];

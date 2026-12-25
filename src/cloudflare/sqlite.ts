@@ -55,7 +55,7 @@ export class Sqlite {
     const before = db.changes(true);
     let columns: string[] = [];
     let rows: Value[][] = [];
-    const statements = split(db, sql);
+    const statements = split(sql);
     if (statements.length === 0) throw new Error("No SQL statements detected.");
     for (const [i, text] of statements.entries()) {
       const statement = prepare(db, text);
@@ -134,7 +134,7 @@ export class Sqlite {
 }
 
 /** The statements of `sql`. SQLite says where each ends: a trigger has a `;` in it. */
-function split(db: Database, sql: string): string[] {
+function split(sql: string): string[] {
   const single = sql.trim();
   if (!single) return [];
   // Most queries are one statement: no `;`, but for one at the end.
@@ -150,7 +150,6 @@ function split(db: Database, sql: string): string[] {
     }
   }
   if (rest.trim() && !isComment(rest)) statements.push(rest);
-  void db;
   return statements;
 }
 
@@ -161,7 +160,8 @@ function prepare(db: Database, sql: string) {
   try {
     return db.prepare(sql);
   } catch (error) {
-    throw toWorkerdError(error);
+    // -1 for an error that is not at one place.
+    throw toWorkerdError(error, capi.sqlite3_error_offset(db.pointer!));
   }
 }
 
@@ -172,12 +172,13 @@ function fromSqlite(value: unknown): Value {
 }
 
 /** SQLite's error with the text that workerd gives it: `UNIQUE constraint failed: a.b: SQLITE_CONSTRAINT`. */
-export function toWorkerdError(error: unknown): Error {
+export function toWorkerdError(error: unknown, offset = -1): Error {
   if (!(error instanceof sqlite3.SQLite3Error)) return error as Error;
   const code = error.resultCode;
   const message = error.message.replace(/^.*?sqlite3 result code \d+: /, "");
   const primary = capi.sqlite3_js_rc_str(code & 0xff);
   const extended = capi.sqlite3_js_rc_str(code);
   const suffix = extended && extended !== primary ? ` (extended: ${extended})` : "";
-  return new Error(`${message}: ${primary}${suffix}`);
+  const at = offset < 0 ? "" : ` at offset ${offset}`;
+  return new Error(`${message}${at}: ${primary}${suffix}`);
 }

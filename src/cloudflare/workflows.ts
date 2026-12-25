@@ -10,6 +10,14 @@ type Rollback = {
   rollback(of: { ctx: StepContext; error: Error; output: unknown }): Promise<void>;
   rollbackConfig?: Config;
 };
+/** What a step throws after a `NonRetryableError`, in the words of workerd. */
+class FatalError extends Error {}
+const fatal = {
+  name: "WorkflowFatalError",
+  message:
+    "The execution of the Workflow instance was terminated, as a step threw an NonRetryableError and it was not handled",
+};
+
 /** Undoes a step of the workflow that failed. */
 type Undo = (error: Error) => Promise<unknown>;
 type Run = { run(event: Event, step: WorkflowStep): Promise<unknown> };
@@ -98,8 +106,8 @@ class WorkflowInstance {
       this.#set({ status: "complete", output });
     } catch (error) {
       await this.#rollback(error as Error);
-      const { name, message } = error as Error;
-      this.#set({ status: "errored", error: { name, message } });
+      const { name, message } = error instanceof FatalError ? fatal : (error as Error);
+      this.#set({ status: "errored", output: null, error: { name, message } });
     }
   }
 
@@ -154,7 +162,9 @@ async function attempt<T>(config: Config | undefined, run: (attempt: number) => 
     try {
       return await run(count);
     } catch (error) {
-      if ((error as Error)?.name === "NonRetryableError" || count > limit) throw error;
+      const { name, message } = error as Error;
+      if (name === "NonRetryableError") throw new FatalError(`${name}: ${message}`);
+      if (count > limit) throw error;
     }
   }
 }

@@ -1,5 +1,5 @@
 {
-  "include": ["src", "test", "*.config.ts"],
+  "include": ["src", "test/vitest.config.ts", "test/behavior", "*.config.ts"],
   "compilerOptions": {
     "target": "ES2024",
     "lib": ["ESNext", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
