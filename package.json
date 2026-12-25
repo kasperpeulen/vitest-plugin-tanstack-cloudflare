@@ -1,0 +1,100 @@
+{
+  "name": "vitest-plugin-tanstack-cloudflare",
+  "version": "0.1.0",
+  "description": "Test a whole TanStack Start app on Cloudflare Workers in one browser tab, with Vitest Browser Mode.",
+  "keywords": [
+    "cloudflare",
+    "d1",
+    "tanstack-start",
+    "testing",
+    "vitest",
+    "vitest-plugin",
+    "workers"
+  ],
+  "homepage": "https://github.com/kasperpeulen/vitest-plugin-tanstack-cloudflare#readme",
+  "bugs": "https://github.com/kasperpeulen/vitest-plugin-tanstack-cloudflare/issues",
+  "license": "MIT AND Apache-2.0",
+  "author": "Kasper Peulen",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kasperpeulen/vitest-plugin-tanstack-cloudflare.git"
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/plugin/index.ts",
+    "./test": "./src/page/index.ts",
+    "./screenshots": "./src/vrt/screenshots.ts",
+    "./vrt-browser": "./src/vrt/browser.ts",
+    "./internal/*": "./src/*.ts",
+    "./package.json": "./package.json"
+  },
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@tanstack/react-router": "1.171.0",
+    "@tanstack/react-start": "1.170.1",
+    "@tanstack/router-core": "1.172.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitest/browser": "5.1.2",
+    "@vitest/browser-playwright": "5.1.2",
+    "drizzle-orm": "1.0.0-rc.6",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "playwright": "1.66.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tsdown": "^0.23.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@kasperpeulen/dom-locators": "0.1.0-alpha.0",
+    "@kasperpeulen/vitest-plugin-rsc": "0.1.0-alpha.3",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "magic-string": "^1.5.3"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/plugin/index.d.ts",
+        "default": "./dist/plugin/index.js"
+      },
+      "./test": {
+        "types": "./dist/page/index.d.ts",
+        "default": "./dist/page/index.js"
+      },
+      "./locators": {
+        "types": "./dist/locators/index.d.ts",
+        "default": "./dist/locators/index.js"
+      },
+      "./screenshots": {
+        "types": "./dist/vrt/screenshots.d.ts",
+        "default": "./dist/vrt/screenshots.js"
+      },
+      "./vrt-browser": {
+        "types": "./dist/vrt/browser.d.ts",
+        "default": "./dist/vrt/browser.js"
+      },
+      "./package.json": "./package.json"
+    }
+  },
+  "peerDependencies": {
+    "@tanstack/react-router": ">=1.171.0",
+    "@tanstack/react-start": ">=1.170.0",
+    "react": ">=19",
+    "react-dom": ">=19",
+    "vite": ">=8.4.0",
+    "vitest": ">=5.1.0"
+  }
+}

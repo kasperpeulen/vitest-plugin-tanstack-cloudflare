@@ -1,0 +1,104 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { transformAsyncFunctions } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage-transform";
+import { createFilter, normalizePath, transformWithOxc, type Plugin } from "vite";
+import { registryGlobal } from "../page/registry.ts";
+import { SERVER } from "./environments.ts";
+
+// The code of the app's server, which runs in the page: it is compiled to use
+// a Worker's `fetch`, `Request` and `Response` in place of the browser's (see
+// platform.ts and browser-context.ts of the page), and its async functions to
+// keep their `AsyncLocalStorage` after an `await`, which a tab does not. After
+// server-code.ts of e2e-stories.
+
+const serverGlobals = Object.fromEntries(
+  ["Request", "Response", "fetch"].flatMap((name) => {
+    const own = `globalThis.${registryGlobal}.${name}`;
+    return [name, `globalThis.${name}`].map((use) => [use, own]);
+  }),
+);
+
+// What a build for a server does too.
+const noBrowser = Object.fromEntries(
+  ["window", "document", "location", "localStorage", "sessionStorage"].map((name) => [
+    `typeof ${name}`,
+    '"undefined"',
+  ]),
+);
+
+/** For the `define` of the optimizer, which Vite keys its cache on: another value bundles again. */
+export const serverCodeKey = { __tanstack_cloudflare_server_code__: JSON.stringify("2") };
+
+const own = normalizePath(fileURLToPath(new URL("../", import.meta.url)));
+// What runs the tests, and the core: none of it is the app's.
+const ofTests = /\/node_modules\/(@?vitest|vite|@kasperpeulen|@sqlite\.org|chai|tinyspy|tinyrainbow|expect-type|loupe|@testing-library)(\/|-)/;
+const mentions = /\bawait\b|\btypeof\b|\bfetch\b|\bRequest\b|\bResponse\b/;
+
+async function compile(code: string, id: string) {
+  const { code: compiled, map } = await transformWithOxc(code, id, {
+    lang: "js",
+    define: { ...serverGlobals, ...noBrowser },
+  });
+  const hooks = `globalThis.${registryGlobal}.asyncFunctionHooks`;
+  return transformAsyncFunctions(compiled, id, hooks) ?? { code: compiled, map };
+}
+
+/** For the dependencies that Vite bundles for the server, file by file. */
+export function optimizerPlugin() {
+  return {
+    name: "tanstack-cloudflare:server-dependencies",
+    async transform(this: { warn(message: string): void }, code: string, id: string) {
+      if (!/\.[cm]?js$/.test(id) || !mentions.test(code) || ofTests.test(normalizePath(id))) return;
+      try {
+        return await compile(code, id);
+      } catch (error) {
+        this.warn(`${id} is not compiled as code of the server. ${String(error)}`);
+      }
+    },
+  };
+}
+
+/**
+ * CSS that a component imports. On a server that does nothing: the browser's
+ * copy of the component adds it to the page. Here Vite would add it to the
+ * document as the Worker loads, and to every page.
+ */
+export function serverStyles(): Plugin {
+  return {
+    name: "tanstack-cloudflare:server-styles",
+    enforce: "post",
+    applyToEnvironment: ({ name }) => name === SERVER,
+    transform: {
+      filter: { id: /\.(css|less|sass|scss|styl|stylus|pcss|postcss)($|\?)/, code: /__vite__updateStyle\(/ },
+      handler: (code) => ({
+        code: code.replace("__vite__updateStyle(__vite__id, __vite__css)", ""),
+        map: null,
+      }),
+    },
+  };
+}
+
+/** For the other modules of the server. Not a test file: that is the browser's, with its `fetch`. */
+export function serverCode(): Plugin {
+  let isTestFile = (_: string) => false;
+  let cacheDir = "";
+  return {
+    name: "tanstack-cloudflare:server-code",
+    enforce: "post",
+    applyToEnvironment: ({ name }) => name === SERVER,
+    configResolved(config) {
+      cacheDir = `${normalizePath(path.resolve(config.root, config.cacheDir))}/`;
+      const { include } = (config as { test?: { include?: string[] } }).test ?? {};
+      if (include) isTestFile = createFilter(include, null, { resolve: config.root });
+    },
+    transform: {
+      filter: { code: mentions },
+      handler(code, id) {
+        const file = normalizePath(id.replace(/\?.*$/, ""));
+        if (!/\.[cm]?[jt]sx?$/.test(file) || file.startsWith(own) || file.startsWith(cacheDir)) return;
+        if (ofTests.test(file) || isTestFile(file)) return;
+        return compile(code, id);
+      },
+    },
+  };
+}

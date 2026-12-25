@@ -1,0 +1,61 @@
+body {
+  margin: 0 auto;
+  max-width: 44rem;
+  padding: 1rem;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1rem;
+  border-bottom: 1px solid #d4d4d8;
+  padding-bottom: 0.75rem;
+}
+
+nav form {
+  margin-left: auto;
+}
+
+a {
+  color: #1d4ed8;
+}
+
+label {
+  display: block;
+  font-weight: 600;
+}
+
+input,
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #a1a1aa;
+  border-radius: 6px;
+  padding: 0.5rem;
+  font: inherit;
+}
+
+button {
+  border: 0;
+  border-radius: 6px;
+  background: #18181b;
+  color: #fff;
+  padding: 0.5rem 1rem;
+  font: inherit;
+}
+
+output {
+  display: block;
+  border-radius: 6px;
+  background: #ecfdf5;
+  color: #065f46;
+  padding: 0.5rem 1rem;
+}
+
+[id$="-error"] {
+  color: #b91c1c;
+}

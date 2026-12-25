@@ -1,0 +1,204 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { normalizePath, type Plugin, type PluginOption } from "vite";
+import { optimizerPlugin, serverCode, serverCodeKey, serverStyles } from "./server-code.ts";
+import type { Bindings } from "../cloudflare/bindings.ts";
+import { APP, renameEnvironments, SERVER } from "./environments.ts";
+import { corePlugins } from "./core.ts";
+import { resolveSpeedFeatures, type ModeOptions } from "./mode.ts";
+
+export type { Bindings };
+
+export interface Options extends Bindings, ModeOptions {
+  /**
+   * The module of the Worker, from the root of the project: its default
+   * export answers every request. Default: TanStack Start's own server entry,
+   * which is `src/server.ts` when there is one.
+   */
+  main?: string;
+  /** The options of TanStack Start's own Vite plugin, as in the app's `vite.config.ts`. */
+  start?: Parameters<typeof tanstackStart>[0];
+}
+
+export type { Mode, SpeedOptions } from "./mode.ts";
+
+const source = import.meta.url.endsWith(".ts");
+const extension = source ? "ts" : "js";
+const local = (file: string) =>
+  fileURLToPath(new URL(`../${file}.${extension}`, import.meta.url));
+
+const OPTIONS = "virtual:tanstack-cloudflare/options";
+const PUBLIC_FILES = "virtual:tanstack-cloudflare/public-files";
+const MAIN = "virtual:tanstack-cloudflare/main";
+const CLIENT = "virtual:tanstack-cloudflare/client";
+const SERVER_ENTRY = "virtual:tanstack-start-server-entry";
+const START_MANIFEST = "tanstack-start-manifest:v";
+const SERVER_FN_RESOLVER = "#tanstack-start-server-fn-resolver";
+
+// What TanStack's compiler has to see, so Vite does not bundle it ahead.
+const startPackages = [
+  "virtual:tanstack-start-client-entry",
+  SERVER_ENTRY,
+  "@tanstack/react-start",
+  "@tanstack/react-router",
+  "@tanstack/start-client-core",
+  "@tanstack/start-server-core",
+  "@tanstack/start-storage-context",
+  "@kasperpeulen/vitest-plugin-rsc",
+  "node:async_hooks",
+  "async_hooks",
+];
+
+/** Runs a TanStack Start app on Cloudflare Workers in the tab of a Vitest Browser Mode test. */
+export function tanstackCloudflare(options: Options = {}): PluginOption {
+  return [
+    corePlugins(),
+    page(options),
+    renameEnvironments(tanstackStart(options.start)),
+    serverStyles(),
+    serverCode(),
+  ];
+}
+
+function page(options: Options): Plugin {
+  let root = process.cwd();
+  let start: string | undefined;
+  return {
+    name: "tanstack-cloudflare",
+    enforce: "pre",
+    config(config) {
+      root = path.resolve(config.root ?? process.cwd());
+      // React and every other package run what they run on a deployment.
+      process.env.NODE_ENV = "production";
+      const sources = `${options.start?.srcDirectory ?? "src"}/**/*.{ts,tsx,js,jsx}`;
+      const alias = {
+        "node:async_hooks": "@kasperpeulen/vitest-plugin-rsc/async-hooks",
+        async_hooks: "@kasperpeulen/vitest-plugin-rsc/async-hooks",
+        "cloudflare:workers": local("cloudflare/workers"),
+        // TanStack's renderer imports it for Node.js, and does not use it here.
+        "node:stream": local("page/node-stream"),
+      };
+      return {
+        resolve: { alias },
+        test: { setupFiles: [local("page/setup")] },
+        environments: {
+          [SERVER]: {
+            define: { "import.meta.env.SSR": "true" },
+            // `worker` before what a browser gets: React's server renderer for a
+            // scheduler of messages, and TanStack's code for a server.
+            resolve: { conditions: ["worker", "module", "production"] },
+            optimizeDeps: {
+              // Has TanStack add what it needs of React.
+              noDiscovery: false,
+              rolldownOptions: {
+                plugins: [optimizerPlugin()],
+                // Vite keys its cache on these, and not on the plugins.
+                transform: { define: serverCodeKey },
+              },
+              entries: [sources],
+              exclude: [
+                ...startPackages,
+                "@sqlite.org/sqlite-wasm",
+                "vitest-plugin-tanstack-cloudflare",
+              ],
+            },
+          },
+          [APP]: {
+            consumer: "client",
+            resolve: { conditions: ["browser", "module", "production"] },
+            dev: { moduleRunnerTransform: true, preTransformRequests: false },
+            optimizeDeps: { entries: [sources], exclude: startPackages },
+          },
+        },
+      };
+    },
+    resolveId: {
+      order: "pre",
+      handler(id, importer) {
+        if ([OPTIONS, MAIN, PUBLIC_FILES].includes(id)) return `\0${id}`;
+        // Without the `#`, which would start the fragment of a URL.
+        if (id === SERVER_FN_RESOLVER && this.environment.name === SERVER) {
+          return "\0virtual:tanstack-cloudflare/server-functions";
+        }
+        // Its scripts would load the app's browser code as the server's.
+        if (id === START_MANIFEST) return `\0${START_MANIFEST}`;
+        // Where Start's client hydrates: see src/browser/hydrate.ts.
+        if (id === "@tanstack/router-core/ssr/client" && importer) {
+          if (hydratesStart.test(importer)) {
+            start = importer;
+            return local("browser/hydrate");
+          }
+          // Start's own copy, which this package does not depend on.
+          if (importer === local("browser/hydrate")) return this.resolve(id, start);
+        }
+        if (id === CLIENT) return local("browser/client");
+      },
+    },
+    load(id) {
+      if (id === `\0${MAIN}`) {
+        const main = options.main ? path.resolve(root, options.main) : SERVER_ENTRY;
+        return `export * from ${JSON.stringify(main)};\nexport { default } from ${JSON.stringify(main)};`;
+      }
+      if (id === `\0${OPTIONS}`) return optionsModule(options, root);
+      if (id === `\0${PUBLIC_FILES}`) return publicFilesModule(this.environment.config.publicDir);
+      if (id === `\0${START_MANIFEST}`) {
+        return "export const tsrStartManifest = () => ({ routes: {} });";
+      }
+      if (id === "\0virtual:tanstack-cloudflare/server-functions") {
+        return serverFunctionsModule;
+      }
+    },
+  };
+}
+
+// TanStack's dev server checks an id with a request of its own before every
+// call. The ids here come from the same compiler in the same tab.
+const hydratesStart = /\/start-client-core\/.*\/client\/hydrateStart\.js/;
+
+const serverFunctionsModule = `
+const functions = new Map();
+export function getServerFnById(id) {
+  let fn = functions.get(id);
+  if (!fn) {
+    const { file, export: name } = JSON.parse(atob(id.replaceAll("-", "+").replaceAll("_", "/")));
+    functions.set(id, (fn = import(/* @vite-ignore */ file).then((module) => module[name])));
+  }
+  return fn;
+}`;
+
+function optionsModule(options: Options, root: string): string {
+  const { d1, r2, rateLimits, durableObjects, workflows, vars } = options;
+  const migrations = Object.fromEntries(
+    Object.entries(options.d1 ?? {}).map(([name, { migrations }]) => [
+      name,
+      migrationsIn(path.resolve(root, migrations)),
+    ]),
+  );
+  const value = {
+    speedFeatures: resolveSpeedFeatures(options, process.env),
+    bindings: { d1, r2, rateLimits, durableObjects, workflows, vars },
+    migrations,
+  };
+  return `export default ${JSON.stringify(value)};`;
+}
+
+/** The statements of the migrations of drizzle-kit or wrangler in `directory`, in order. */
+function migrationsIn(directory: string): string[] {
+  return readdirSync(directory)
+    .sort()
+    .flatMap((entry) => {
+      const file = path.join(directory, entry);
+      if (entry.endsWith(".sql")) return [readFileSync(file, "utf8")];
+      if (!statSync(file).isDirectory()) return [];
+      return readdirSync(file)
+        .filter((name) => name === "migration.sql")
+        .map((name) => readFileSync(path.join(file, name), "utf8"));
+    });
+}
+
+function publicFilesModule(directory: string): string {
+  const files = existsSync(directory) ? readdirSync(directory, { recursive: true }) : [];
+  return `export default ${JSON.stringify(files.map((file) => `/${normalizePath(String(file))}`))};`;
+}

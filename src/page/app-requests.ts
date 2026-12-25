@@ -1,0 +1,150 @@
+import publicFiles from "virtual:tanstack-cloudflare/public-files";
+import { PageStore } from "./page-store.ts";
+import { registry } from "./registry.ts";
+import { handleByWorker } from "./server.ts";
+
+// The tab's requests to the app: which ones are the app's, and what a browser
+// does around them. After app-requests.ts of e2e-stories.
+
+/** The page's own `fetch`: for the dev server, and for other origins. */
+export const nativeFetch: typeof fetch = globalThis.fetch.bind(globalThis);
+
+// The origin of the app is also the origin of the dev server, which serves
+// the modules and the files of the app, and Vitest itself.
+const ofDevServer = /^\/(@|node_modules\/|src\/|__vitest)/;
+
+/** Whether the app's Worker answers `url`, and not the dev server or another origin. */
+export function isAppUrl(url: URL): boolean {
+  if (url.host !== window.location.host || !/^(http|ws)s?:$/.test(url.protocol)) return false;
+  return !ofDevServer.test(url.pathname) && !publicFiles.includes(decodeURI(url.pathname));
+}
+
+// A page of another origin is not the app's: a browser would leave the app for
+// it, and this document has the test to keep.
+export function leftTheApp(url: URL): Error {
+  return new Error(
+    `vitest-plugin-tanstack-cloudflare: the app navigated to another origin: ${url.href}. ` +
+      `A browser would leave the app for it, which a test cannot do.`,
+  );
+}
+
+type Sending = {
+  /** The store of the browser: the headers and cookies it sends, and where those it gets go. */
+  from: PageStore;
+  /** Not with `credentials: "omit"`. */
+  credentials?: boolean;
+  /** A page load: what the browser says of it, and it cannot leave the app. */
+  navigation?: boolean;
+};
+
+// What a browser adds to a request for the app's origin.
+function browserHeaders(
+  sent: Headers,
+  url: URL,
+  method: string,
+  { from, credentials = true, navigation = false }: Sending,
+): Headers {
+  const headers = new Headers(sent);
+  const add = (name: string, value: string) => headers.has(name) || headers.set(name, value);
+  from.headers.forEach((value, name) => add(name, value));
+  add("host", url.host);
+  add("accept", navigation ? "text/html" : "*/*");
+  add("accept-language", navigator.languages.join(","));
+  add("user-agent", navigator.userAgent);
+  add("referer", window.location.href);
+  add("sec-fetch-site", "same-origin");
+  add("sec-fetch-mode", navigation ? "navigate" : "cors");
+  add("sec-fetch-dest", navigation ? "document" : "empty");
+  if (method !== "GET" && method !== "HEAD") add("origin", url.origin);
+  if (credentials) {
+    const cookie = from.cookieHeader();
+    if (cookie) add("cookie", cookie);
+  }
+  return headers;
+}
+
+const redirects = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * The network between the browser and the Worker: sends the cookies, stores
+ * the ones that come back, and follows redirects.
+ */
+export async function sendRequest(request: Request, sending: Sending): Promise<Response> {
+  const { from, credentials = true, navigation = false } = sending;
+  let url = new URL(request.url);
+  let { method } = request;
+  let sent = new Headers(request.headers);
+  // Read once: a 307 or 308 sends the body again.
+  let body = request.body ? new Uint8Array(await request.arrayBuffer()) : null;
+  let redirected = false;
+
+  for (let count = 0; ; count++) {
+    const headers = browserHeaders(sent, url, method, sending);
+    const response = await unlessAborted(
+      handleByWorker(new registry.Request(url, { method, headers, body, signal: request.signal })),
+      request.signal,
+    );
+    if (credentials) from.receive(response.headers.getSetCookie());
+
+    const location = redirects.has(response.status) ? response.headers.get("location") : null;
+    if (location === null || request.redirect === "manual") {
+      return Object.defineProperties(response, {
+        url: { value: url.href },
+        redirected: { value: redirected },
+      });
+    }
+    if (request.redirect === "error" || count === 20) throw new TypeError("Failed to fetch");
+    url = new URL(location, url);
+    // As in `fetch`: a 301 or 302 turns a POST into a GET, a 303 anything but
+    // a GET or HEAD. The headers of a body go with the body.
+    const { status } = response;
+    if (
+      ((status === 301 || status === 302) && method === "POST") ||
+      (status === 303 && method !== "GET" && method !== "HEAD")
+    ) {
+      method = "GET";
+      body = null;
+      for (const name of ["encoding", "language", "location", "type"]) {
+        sent.delete(`content-${name}`);
+      }
+    }
+    redirected = true;
+    if (url.origin !== window.location.origin) {
+      if (navigation) throw leftTheApp(url);
+      sent.delete("authorization");
+      return nativeFetch(url, { method, headers: sent, body, signal: request.signal });
+    }
+  }
+}
+
+// As with `fetch`, what waits on a signal rejects as soon as it aborts.
+function unlessAborted(answer: Promise<Response>, signal: AbortSignal): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      reject(signal.reason as Error);
+      answer.then((late) => late.body?.cancel()).catch(() => {});
+    };
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    answer
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+/** The browser's `fetch` while a browser context of the app is open. */
+export function pageFetch(store: () => PageStore): typeof fetch {
+  return async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input, window.location.href);
+    if (!isAppUrl(url)) return nativeFetch(input, init);
+    // The browser's `Request`, which drops a `cookie` header, as in a browser.
+    const request = new Request(input, init);
+    const response = await sendRequest(request, {
+      from: store(),
+      credentials: request.credentials !== "omit",
+    });
+    // A browser never shows a script the `Set-Cookie` headers.
+    response.headers.delete("set-cookie");
+    return response;
+  };
+}

@@ -1,0 +1,32 @@
+import "./platform.ts";
+import { afterAll, afterEach, beforeEach, expect, vi } from "vitest";
+import options from "virtual:tanstack-cloudflare/options";
+import { registry } from "./registry.ts";
+
+// The setup file of every test file, which the plugin registers.
+
+registry.speedFeatures = options.speedFeatures;
+// After the platform, which the modules of the server read as they load.
+const [{ cleanup, newBrowserContext }, { loadWorker }, { restoreBindings }, page, watch] =
+  await Promise.all([
+    import("./index.ts"),
+    import("./server.ts"),
+    import("../cloudflare/workers.ts"),
+    import("./page.ts"),
+    import("./watch-dom.ts"),
+  ]);
+// In the setup file, so that its first load does not count for a test's timeout.
+await loadWorker();
+restoreBindings();
+// A change of a file reached the dev server on a connection of Vitest's own.
+page.forgetHeardVersions();
+
+if (options.speedFeatures.watchDom) {
+  watch.watchPolls(expect, () => vi.isFakeTimers());
+  watch.watchLocators();
+}
+
+// Also before a test: Vitest skips the other `afterEach` hooks when one throws.
+beforeEach(() => newBrowserContext());
+afterEach(() => cleanup());
+afterAll(() => page.leaveKeptApp());
