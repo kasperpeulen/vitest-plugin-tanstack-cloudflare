@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Format, lint and types
+    runs-on: ubicloud-standard-2
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with: { cache: true, require-lockfile: true }
+      - run: pnpm check
+
+  test:
+    name: 500 tests, ${{ matrix.mode }} mode
+    runs-on: ubicloud-standard-4
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fidelity, fast]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with: { cache: true, require-lockfile: true }
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm --filter notes test
+        env:
+          TANSTACK_CLOUDFLARE_MODE: ${{ matrix.mode }}
+
+  screenshots:
+    name: 1000 screenshots, to the pixel
+    runs-on: ubicloud-standard-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The images of Git LFS from the cache, so a run downloads only new ones.
+      - run: git lfs ls-files --long | cut -d' ' -f1 | sort > .git/lfs-ids
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.git/lfs-ids') }}
+          restore-keys: lfs-
+      - run: git lfs pull && git lfs prune --verify-remote
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with: { cache: true, require-lockfile: true }
+      - run: pnpm --filter notes test:screenshots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: screenshots
+          path: examples/notes/.vitest/attachments/
+          include-hidden-files: true
+          if-no-files-found: ignore
