@@ -199,10 +199,16 @@ class DurableObjectStorage {
 
   async transaction<T>(run: (storage: this) => Promise<T>): Promise<T> {
     const before = new Map(this.#values);
+    const alarm = this.#alarm;
+    const end = (this.#sqlite ??= new Sqlite()).begin();
     try {
-      return await run(this);
+      const result = await run(this);
+      end(true);
+      return result;
     } catch (error) {
+      end(false);
       this.#values = before;
+      this.#alarm = alarm;
       throw error;
     }
   }
@@ -228,6 +234,7 @@ class DurableObjectStorage {
 
   async deleteAll(): Promise<void> {
     this.#values.clear();
+    this.#alarm = null;
     this.close();
   }
 

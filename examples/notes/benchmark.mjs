@@ -53,7 +53,8 @@ for (let round = 0; round <= Number(rounds); round++) {
 console.log("\n| 500 tests | median | per test | runs |\n| --- | ---: | ---: | --- |");
 for (const [name, all] of Object.entries(measured)) {
   const sorted = all.toSorted((a, b) => a - b);
-  const median = sorted[Math.floor(sorted.length / 2)];
+  const [low, high] = [Math.ceil, Math.floor].map((to) => sorted[to(sorted.length / 2 - 0.5)]);
+  const median = (low + high) / 2;
   const each = all.map((seconds) => seconds.toFixed(2)).join(" · ");
   console.log(`| ${name} | ${median.toFixed(2)} s | ${(median * 2).toFixed(1)} ms | ${each} |`);
 }

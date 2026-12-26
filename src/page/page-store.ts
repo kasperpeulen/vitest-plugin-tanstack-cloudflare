@@ -123,7 +123,8 @@ export class PageStore {
     const named = attributes.findLast(([name]) => name === "path")?.[1];
     const path = named?.startsWith("/") ? named : directoryOf(pathname);
     const key = `${name};${path}`;
-    if (byScript && (httpOnly || this.#cookies.get(key)?.httpOnly)) return;
+    const old = this.#cookies.get(key);
+    if (byScript && (httpOnly || (old?.httpOnly && old.end > Date.now()))) return;
     const end = endOf(attributes);
     if (end <= Date.now()) this.#cookies.delete(key);
     else this.#cookies.set(key, { name, value, path, end, httpOnly });

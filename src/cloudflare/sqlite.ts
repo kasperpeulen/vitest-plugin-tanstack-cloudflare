@@ -32,17 +32,19 @@ export interface Rows {
   changes: number;
 }
 
+function open(): Database {
+  const db = new sqlite3.oo1.DB(":memory:");
+  db.exec("PRAGMA foreign_keys = ON");
+  for (const [id, value] of limits) capi.sqlite3_limit(db.pointer!, id, value);
+  return db;
+}
+
 export class Sqlite {
-  #db: Database = new sqlite3.oo1.DB(":memory:");
+  #db = open();
   /** The database as `reset()` puts it back: a copy in the memory of SQLite, and its size. */
   #snapshot: { pointer: number; size: number } | undefined;
   #first: { pointer: number; size: number } | undefined;
   #savepoints = 0;
-
-  constructor() {
-    this.#db.exec("PRAGMA foreign_keys = ON");
-    for (const [id, value] of limits) capi.sqlite3_limit(this.#db.pointer!, id, value);
-  }
 
   /** Runs every statement of `sql`; the rows are those of the last one. */
   run(sql: string, params: readonly unknown[] = []): Rows {
@@ -73,18 +75,25 @@ export class Sqlite {
 
   /** All of `run`, or nothing of it when it throws. */
   transaction<T>(run: () => T): T {
-    const name = `t${this.#savepoints++}`;
-    this.#db.exec(`SAVEPOINT ${name}`);
+    const end = this.begin();
     try {
       const result = run();
-      this.#db.exec(`RELEASE ${name}`);
+      end(true);
       return result;
     } catch (error) {
-      this.#db.exec(`ROLLBACK TO ${name}; RELEASE ${name}`);
+      end(false);
       throw error;
-    } finally {
-      this.#savepoints--;
     }
+  }
+
+  /** Starts a transaction, and returns what ends it: keeps what was written since, or does not. */
+  begin(): (keep: boolean) => void {
+    const name = `t${this.#savepoints++}`;
+    this.#db.exec(`SAVEPOINT ${name}`);
+    return (keep) => {
+      this.#savepoints--;
+      this.#db.exec(`${keep ? "" : `ROLLBACK TO ${name}; `}RELEASE ${name}`);
+    };
   }
 
   get lastRowId(): number {
@@ -128,9 +137,10 @@ export class Sqlite {
     const copy = wasm.alloc(size);
     wasm.heap8u().copyWithin(copy, pointer, pointer + size);
     const flags = capi.SQLITE_DESERIALIZE_FREEONCLOSE | capi.SQLITE_DESERIALIZE_RESIZEABLE;
-    const db = this.#db.pointer!;
-    this.#db.checkRc(capi.sqlite3_deserialize(db, "main", copy, size, size, flags));
-    capi.sqlite3_set_last_insert_rowid(db, 0n as never);
+    // A connection of its own: a `PRAGMA` of a test is a setting of that.
+    this.#db.close();
+    this.#db = open();
+    this.#db.checkRc(capi.sqlite3_deserialize(this.#db.pointer!, "main", copy, size, size, flags));
   }
 }
 
@@ -139,7 +149,7 @@ export class Sqlite {
 const leading = /^(\s|--.*\n|\/\*[\s\S]*?\*\/)+/;
 const ofTransaction = /^(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
 const outside =
-  /^((AT|DE)TACH|CREATE\s+TEMP(ORARY)?|CREATE\s+\w+\s+(IF\s+NOT\s+EXISTS\s+)?temp\s*\.)(\b|\s|$)/i;
+  /^((AT|DE)TACH|CREATE\s+TEMP(ORARY)?|CREATE\s+\w+\s+(IF\s+NOT\s+EXISTS\s+)?(temp|["'`[]temp["'`\]])\s*\.)/i;
 
 function refuse(sql: string): void {
   const statement = sql.replace(leading, "");

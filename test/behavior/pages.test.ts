@@ -83,6 +83,23 @@ test.for([30, 60])("has the Worker answer an <img>, by the cookie width=%i", asy
   expect(document.cookie).not.toContain("photo=seen");
 });
 
+test("asks again for an <img> on the next page", async () => {
+  for (const width of [31, 61]) {
+    await renderServer({ url: "/", headers: { cookie: `width=${width}` } });
+    const image = document.body.appendChild(new Image());
+    image.src = "/api/photo";
+    await expect.poll(() => image.naturalWidth).toBe(width);
+  }
+});
+
+test.for([1, 2])("has no cookies of an <img> that another test left, visit %i", async () => {
+  await renderServer({ url: "/" });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(document.cookie).toBe("");
+  document.body.appendChild(new Image()).src = "/api/photo";
+  await new Promise((resolve) => setTimeout(resolve));
+});
+
 test("leaves the router of a page behind, also when it navigates later", async () => {
   const { unmount } = await renderServer({ url: "/" });
   const { __TSR_ROUTER__: router } = window as unknown as {

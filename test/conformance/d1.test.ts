@@ -114,7 +114,15 @@ test("refuses transactions of its own, and what is outside of the database", asy
   for (const sql of [
     "CREATE TEMP TABLE t (a)",
     "CREATE TABLE temp.t (a)",
+    'CREATE TABLE "temp"."t" (a)',
     "ATTACH ':memory:' AS b",
   ])
     await expect(run(sql), sql).rejects.toThrow("D1_ERROR: not authorized: SQLITE_AUTH");
+});
+
+test.for([1, 2])("starts without the settings of another test, visit %i", async () => {
+  await env.DB.exec("CREATE TABLE ages (age INTEGER CHECK (age > 0))");
+  const insert = env.DB.prepare("INSERT INTO ages VALUES (-1)");
+  await expect(insert.run()).rejects.toThrow("CHECK constraint failed");
+  await env.DB.prepare("PRAGMA ignore_check_constraints = ON").run();
 });

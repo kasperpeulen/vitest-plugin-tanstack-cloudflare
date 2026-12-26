@@ -52,7 +52,8 @@ export function elementRequests(sources: string): Plugin {
           return;
         }
         const { cookie = "", "sec-fetch-dest": destination, range } = request.headers;
-        const tab = new RegExp(`${tabCookie}=([^;]+)`).exec(cookie)?.[1] ?? "";
+        const [tab = "", context] =
+          new RegExp(`${tabCookie}=([^;]+)`).exec(cookie)?.[1]!.split(".") ?? [];
         const stream = tabs.get(tab);
         if (!stream || !elements.has(String(destination))) return next();
         if (isOfDevServer(url.pathname, sources) || isPublic(url.pathname)) return next();
@@ -62,7 +63,7 @@ export function elementRequests(sources: string): Plugin {
         const accept = request.headers.accept ?? "*/*";
         const headers = { accept, ...(range && { range }), "sec-fetch-dest": destination };
         stream.write(
-          `data: ${JSON.stringify({ id, url: url.pathname + url.search, headers })}\n\n`,
+          `data: ${JSON.stringify({ id, context, url: url.pathname + url.search, headers })}\n\n`,
         );
       });
     },

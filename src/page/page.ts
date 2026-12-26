@@ -6,6 +6,7 @@ import {
   versionOfModules,
 } from "@kasperpeulen/vitest-plugin-rsc/internal/utils";
 import type { EvaluatedModuleNode, ModuleRunner } from "vite/module-runner";
+import { forgetElements } from "./answered-elements.ts";
 import { sendRequest } from "./app-requests.ts";
 import {
   emptyDocument,
@@ -248,6 +249,7 @@ export function leavePage(): Promise<void> {
       } finally {
         try {
           unloadDocument();
+          forgetElements();
         } finally {
           await settleRequests();
         }

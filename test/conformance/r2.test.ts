@@ -90,8 +90,25 @@ test("puts parts together", async () => {
   expect(await (await bucket.get("big", { range: { suffix: 4 } }))!.text()).toBe("aend");
 });
 
-test("refuses a small part before the last", async () => {
-  const upload = await bucket.createMultipartUpload("small");
-  const parts = [await upload.uploadPart(1, "a"), await upload.uploadPart(2, "b")];
-  await expect(upload.complete(parts)).rejects.toThrow("(10011)");
+test("refuses parts that R2 does not take", async () => {
+  const complete = async (sizes: number[], order = sizes.map((_, i) => i)) => {
+    const upload = await bucket.createMultipartUpload("parts");
+    const parts: R2UploadedPart[] = [];
+    for (const [i, size] of sizes.entries()) {
+      parts.push(await upload.uploadPart(i + 1, new Uint8Array(size)));
+    }
+    return upload.complete(order.map((i) => parts[i]!));
+  };
+  const least = 5 * 1024 * 1024;
+  await expect(complete([1, 1])).rejects.toThrow("(10011)");
+  await expect(complete([least, least + 1])).rejects.toThrow("(10048)");
+  await expect(complete([least + 1, least, 1])).rejects.toThrow("(10048)");
+  await expect(complete([least, 1], [0, 0])).rejects.toThrow("(10001)");
+  const { uploadId } = await bucket.createMultipartUpload("one");
+  const other = bucket.resumeMultipartUpload("other", uploadId);
+  await expect(other.uploadPart(1, "a")).rejects.toThrow("(10024)");
+});
+
+test("refuses a limit that R2 does not take", async () => {
+  for (const limit of [0, 1001]) await expect(bucket.list({ limit })).rejects.toThrow("(10022)");
 });

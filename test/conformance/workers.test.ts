@@ -45,6 +45,10 @@ test("passes copies and errors over RPC", async () => {
   await expect(room().fail()).rejects.toThrow("out of range");
 });
 
+test("takes back all of a transaction that fails", async () => {
+  expect(await room().writeAndFail("a")).toEqual([0, undefined, null]);
+});
+
 test("answers fetch()", async () => {
   const response = await room().fetch("https://room/path", { method: "POST" });
   expect(await response.text()).toBe("POST /path");

@@ -1,5 +1,6 @@
 import { connectWebSockets } from "../cloudflare/web-sockets.ts";
 import { isAppUrl, nativeFetch, pageFetch } from "./app-requests.ts";
+import { tabCookie } from "./element-protocol.ts";
 import { followNavigation } from "./document-loads.ts";
 import { PageStore } from "./page-store.ts";
 import { registry } from "./registry.ts";
@@ -12,7 +13,12 @@ import { PageStorage, storageOf } from "./storage.ts";
 // which Vitest's own pages share. A browser context of the app has its own,
 // like a new one of Playwright. After browser-context.ts of e2e-stories.
 
+/** This tab, for the dev server. */
+export const tab = crypto.randomUUID();
+let contexts = 0;
+
 export class BrowserContext {
+  readonly id = String(++contexts);
   readonly store = new PageStore();
   readonly storage = new PageStorage();
 }
@@ -75,13 +81,17 @@ export const currentContext = (): BrowserContext | undefined => opened;
 /** Opens a browser context of the app, unless one is open. */
 export function openContext(): BrowserContext {
   if (opened) return opened;
+  opened = new BrowserContext();
+  // In the browser's own cookies, which what follows hides from the app: an
+  // `<img>` sends it, and so says which test it is of.
+  document.cookie = `${tabCookie}=${tab}.${opened.id}; path=/`;
   for (const binding of bindings) {
     const { target, name, own } = binding;
     saved.set(binding, Object.getOwnPropertyDescriptor(target, name));
     Object.defineProperty(target, name, own);
   }
   navigation.addEventListener("navigate", followed);
-  return (opened = new BrowserContext());
+  return opened;
 }
 
 /** Closes the browser context, and puts back what the document had. */

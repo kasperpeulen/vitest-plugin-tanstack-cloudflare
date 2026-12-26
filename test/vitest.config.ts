@@ -18,7 +18,7 @@ const tab = (mode: "fidelity" | "fast", include: string[]) => ({
       rateLimits: { LIMIT: { limit: 2, period: 60 as const } },
       durableObjects: { ROOM: "Room" },
       workflows: { ORDER: "OrderFlow" },
-      vars: { SECRET: "s3cret" },
+      vars: { SECRET: "s3cret", CONFIG: { list: [1] } },
     }),
   ],
   resolve: { alias: { "cloudflare:test": "vitest-plugin-tanstack-cloudflare/test" } },

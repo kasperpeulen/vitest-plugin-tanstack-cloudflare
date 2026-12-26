@@ -56,6 +56,18 @@ export class Room extends DurableObject {
     } catch {}
     return this.said().length;
   }
+  async writeAndFail(body: string) {
+    try {
+      await this.ctx.storage.transaction(async () => {
+        this.say(body);
+        await this.ctx.storage.put("name", body);
+        await this.ctx.storage.setAlarm(Date.now() + 60_000);
+        throw new Error("no");
+      });
+    } catch {}
+    const { storage } = this.ctx;
+    return [this.said().length, await storage.get("name"), await storage.getAlarm()];
+  }
   fail() {
     throw new RangeError("out of range");
   }
@@ -94,12 +106,12 @@ export class Greeter extends WorkerEntrypoint {
   }
 }
 
-type Order = { failAt?: string; tries?: number; wait?: boolean };
+type Order = { failAt?: string; tries?: number; wait?: boolean; slow?: boolean };
 
 /** Logs what happens to `env.MEDIA`, which the tests read. */
 export class OrderFlow extends WorkflowEntrypoint<{ MEDIA: R2Bucket }, Order> {
   override async run(event: WorkflowEvent<Order>, step: WorkflowStep) {
-    const { failAt, tries = 0, wait } = event.payload;
+    const { failAt, tries = 0, wait, slow } = event.payload;
     const log = async (line: string) => {
       const key = `log/${event.instanceId}`;
       const before = await (await this.env.MEDIA.get(key))?.text();
@@ -118,6 +130,7 @@ export class OrderFlow extends WorkflowEntrypoint<{ MEDIA: R2Bucket }, Order> {
       "charge",
       { retries: { limit: 2, delay: 1 } },
       async ({ attempt }) => {
+        if (slow) await new Promise((resolve) => setTimeout(resolve, 60));
         await log(`charge ${attempt}`);
         if (failAt === "charge") throw new NonRetryableError("card declined");
         if (attempt <= tries) throw new Error("try again");

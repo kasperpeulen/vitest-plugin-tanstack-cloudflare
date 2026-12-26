@@ -174,10 +174,11 @@ I ran it on a copy of a production app with 72 tables, Better Auth, Tailwind, Se
 - **11 new scenarios pass, in both modes.** Among them: search in the menu, a login through the form that returns to where you were going, drafts, a photo in R2 that an `<img>` shows and a player reads in pieces, and a login that is refused after ten attempts.
 - **381 of its own 520 tests for `workerd` pass in the tab, unchanged.** The others use what only `workerd` or Node.js has, like the `IMAGES` binding, `Buffer` and `runInDurableObject()`, or replace a module of TanStack Start or the global `window`.
 
-A big app takes seconds to load the first time in a tab: 6 for this one. Its pages take 80 to 500 ms after that.
+A big app takes seconds to load the first time in a tab: 2 to 3 for this one. After that most of its scenarios take 40 to 500 ms.
 
 ## Limits
 
+- **With fake timers, move the clock yourself.** The `page` of this package waits on the real one, where that of `vitest/browser` moves the fake one along.
 - **Requests take turns.** A tab cannot follow `AsyncLocalStorage` through requests at once. So a request that waits for another one of the page waits forever, a response that stays open holds up the next one for 5 seconds, and `test.concurrent` does not work.
 - **The Worker gets what `fetch`, `WebSocket`, links, forms and elements like `<img>` ask for.** `XMLHttpRequest`, `EventSource`, `sendBeacon()` and an `<iframe>` get to Vite's dev server.
 - **A `fetch` of the Worker to another site is the tab's**, so CORS counts. Mock such a service, with [MSW](https://mswjs.io) or a spy on `fetch`.

@@ -145,7 +145,11 @@ export class R2Bucket {
   }
 
   async list(options: R2ListOptions = {}) {
-    const { prefix = "", delimiter, limit = 1000, include = [] } = options;
+    const { prefix = "", delimiter, include = [] } = options;
+    const limit = options.limit !== undefined && options.limit >= 0 ? options.limit : 1000;
+    if (limit === 0 || limit > 1000) {
+      throw new Error("list: MaxKeys params must be positive integer <= 1000. (10022)");
+    }
     const after = options.cursor ? fromCursor(options.cursor) : options.startAfter;
     const objects: R2Object[] = [];
     const delimitedPrefixes = new Set<string>();
@@ -192,7 +196,8 @@ export class R2Bucket {
   }
 
   resumeMultipartUpload(key: string, uploadId: string): R2MultipartUpload {
-    return this.#uploads.get(uploadId) ?? new R2MultipartUpload(this, key, uploadId, undefined);
+    const upload = this.#uploads.get(uploadId);
+    return upload?.key === key ? upload : new R2MultipartUpload(this, key, uploadId, undefined);
   }
 }
 
@@ -222,6 +227,11 @@ class R2MultipartUpload {
   }
 
   async uploadPart(partNumber: number, value: unknown) {
+    if (partNumber < 1 || partNumber > 10_000) {
+      throw new TypeError(
+        `Part number must be between 1 and 10000 (inclusive). Actual value was: ${partNumber}`,
+      );
+    }
     this.#open("uploadPart");
     const bytes = await toBytes(value);
     const etag = md5(bytes).toHex();
@@ -238,9 +248,21 @@ class R2MultipartUpload {
         "completeMultipartUpload: One or more of the specified parts could not be found. (10025)",
       );
     });
-    if (parts.slice(0, -1).some(({ length }) => length < minimumPart)) {
+    if (new Set(uploaded.map(({ partNumber }) => partNumber)).size < uploaded.length) {
+      throw new Error(
+        "completeMultipartUpload: We encountered an internal error. Please try again. (10001)",
+      );
+    }
+    // All of one size, but for the last, which can be smaller.
+    const sizes = parts.map(({ length }) => length);
+    if (sizes.slice(0, -1).some((size) => size < minimumPart)) {
       throw new Error(
         "completeMultipartUpload: Your proposed upload is smaller than the minimum allowed object size. (10011)",
+      );
+    }
+    if (sizes.some((size, i) => size > sizes[0]! || (size < sizes[0]! && i < sizes.length - 1))) {
+      throw new Error(
+        "completeMultipartUpload: There was a problem with the multipart upload. (10048)",
       );
     }
     this.#options = undefined;

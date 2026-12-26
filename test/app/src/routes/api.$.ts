@@ -54,6 +54,19 @@ export const Route = createFileRoute("/api/$")({
             return new Response(
               new ReadableStream({ start: (it) => it.enqueue(new Uint8Array(1)) }),
             );
+          case "to-public":
+            return new Response(null, { status: 302, headers: { location: "/dot.svg" } });
+          case "slow-body":
+            return new Response(
+              new ReadableStream({
+                async start(it) {
+                  it.enqueue(new TextEncoder().encode("first"));
+                  await new Promise((resolve) => setTimeout(resolve, 50));
+                  it.enqueue(new TextEncoder().encode("last"));
+                  it.close();
+                },
+              }),
+            );
           case "outer":
             return fetch(new URL("/api/later", url));
           case "private":
@@ -62,6 +75,7 @@ export const Route = createFileRoute("/api/$")({
                 ["set-cookie", "secret=1; Path=/api/private"],
                 ["set-cookie", "short=1; Path=/; Max-Age=10"],
                 ["set-cookie", "here=1"],
+                ["set-cookie", "locked=1; Path=/; Max-Age=10; HttpOnly"],
               ],
             });
           case "later":

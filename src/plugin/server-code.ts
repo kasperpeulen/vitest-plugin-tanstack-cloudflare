@@ -1,7 +1,13 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { transformAsyncFunctions } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage-transform";
-import { createFilter, normalizePath, transformWithOxc, type Plugin } from "vite";
+import {
+  createFilter,
+  normalizePath,
+  transformWithOxc,
+  type Plugin,
+  type ResolvedConfig,
+} from "vite";
 import { configDefaults } from "vitest/config";
 import { registryGlobal } from "../page/registry.ts";
 import { SERVER } from "./environments.ts";
@@ -65,13 +71,18 @@ export function optimizerPlugin() {
  * environment for a browser's. Before Vitest replaces `import.meta.env`.
  */
 export function serverEnv(): Plugin {
+  let isTestFile: (file: string) => boolean;
   return {
     name: "tanstack-cloudflare:server-env",
     enforce: "pre",
     applyToEnvironment: ({ name }) => name === SERVER,
+    configResolved: (config) => void (isTestFile = testFiles(config)),
     transform: {
       filter: { code: "import.meta.env.SSR" },
-      handler: (code) => ({ code: code.replaceAll("import.meta.env.SSR", "true"), map: null }),
+      handler(code, id) {
+        if (isTestFile(fileOf(id))) return;
+        return { code: code.replaceAll("import.meta.env.SSR", "true"), map: null };
+      },
     },
   };
 }
@@ -127,6 +138,18 @@ export function missingPackages(): Plugin {
 
 type TestFiles = { dir?: string; include?: string[]; setupFiles?: string | string[] };
 
+const fileOf = (id: string) => normalizePath(id.replace(/\?.*$/, ""));
+
+/** Says which files are those of the tests: code of the browser, next to the server's. */
+function testFiles(config: ResolvedConfig): (file: string) => boolean {
+  const { test = {} } = config as { test?: TestFiles };
+  const { dir = config.root, include = configDefaults.include, setupFiles = [] } = test;
+  return createFilter([
+    ...include.map((file) => path.resolve(dir, file)),
+    ...[setupFiles].flat().map((file) => path.resolve(config.root, file)),
+  ]);
+}
+
 /** For the other modules of the server. Not a test file: that is the browser's, with its `fetch`. */
 export function serverCode(): Plugin {
   let isTestFile: (file: string) => boolean = () => false;
@@ -137,17 +160,12 @@ export function serverCode(): Plugin {
     applyToEnvironment: ({ name }) => name === SERVER,
     configResolved(config) {
       cacheDir = `${normalizePath(path.resolve(config.root, config.cacheDir))}/`;
-      const { test = {} } = config as { test?: TestFiles };
-      const { dir = config.root, include = configDefaults.include, setupFiles = [] } = test;
-      isTestFile = createFilter([
-        ...include.map((file) => path.resolve(dir, file)),
-        ...[setupFiles].flat().map((file) => path.resolve(config.root, file)),
-      ]);
+      isTestFile = testFiles(config);
     },
     transform: {
       filter: { code: mentions },
       handler(code, id) {
-        const file = normalizePath(id.replace(/\?.*$/, ""));
+        const file = fileOf(id);
         if (!/\.[cm]?[jt]sx?$/.test(file) || file.startsWith(own) || file.startsWith(cacheDir))
           return;
         if (ofTests.test(file) || isTestFile(file)) return;

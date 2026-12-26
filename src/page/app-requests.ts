@@ -80,6 +80,13 @@ export async function sendRequest(request: Request, sending: Sending): Promise<R
   let redirected = false;
 
   for (let count = 0; ; count++) {
+    // A redirect to another origin, or a file of `public/`.
+    const elsewhere = url.origin !== window.location.origin;
+    if (elsewhere ? redirected : !isAppUrl(url)) {
+      if (elsewhere && navigation) throw leftTheApp(url);
+      if (elsewhere) sent.delete("authorization");
+      return nativeFetch(url, { method, headers: sent, body, signal: request.signal });
+    }
     const headers = browserHeaders(sent, url, method, sending);
     const response = await unlessAborted(
       handleByWorker(new registry.Request(url, { method, headers, body, signal: request.signal })),
@@ -89,10 +96,7 @@ export async function sendRequest(request: Request, sending: Sending): Promise<R
 
     const location = redirects.has(response.status) ? response.headers.get("location") : null;
     if (location === null || request.redirect === "manual") {
-      return Object.defineProperties(response, {
-        url: { value: url.href },
-        redirected: { value: redirected },
-      });
+      return withProperties(response, { url: url.href, redirected });
     }
     if (request.redirect === "error" || count === 20) throw new TypeError("Failed to fetch");
     url = new URL(location, url);
@@ -110,12 +114,15 @@ export async function sendRequest(request: Request, sending: Sending): Promise<R
       }
     }
     redirected = true;
-    if (url.origin !== window.location.origin) {
-      if (navigation) throw leftTheApp(url);
-      sent.delete("authorization");
-      return nativeFetch(url, { method, headers: sent, body, signal: request.signal });
-    }
   }
+}
+
+/** What only the browser can say of a response, also of its clones. */
+function withProperties(response: Response, properties: Partial<Response>): Response {
+  const clone = response.clone.bind(response);
+  const all = { ...properties, clone: () => withProperties(clone(), properties) };
+  for (const [name, value] of Object.entries(all)) Object.defineProperty(response, name, { value });
+  return response;
 }
 
 // As with `fetch`, what waits on a signal rejects as soon as it aborts.
@@ -144,11 +151,10 @@ export function pageFetch(store: () => PageStore): typeof fetch {
     });
     // Nor what a redirect is that it does not follow.
     if (request.redirect === "manual" && redirects.has(response.status)) {
-      const type = { value: "opaqueredirect" };
-      return Object.defineProperties(Response.error(), { type, url: { value: request.url } });
+      return withProperties(Response.error(), { type: "opaqueredirect", url: request.url });
     }
     // A browser never shows a script the `Set-Cookie` headers.
-    response.headers.delete("set-cookie");
+    if (response.headers.has("set-cookie")) response.headers.delete("set-cookie");
     return response;
   };
 }

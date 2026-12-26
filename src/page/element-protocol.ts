@@ -2,7 +2,7 @@
 
 export const streamPath = "/__tanstack_cloudflare/requests";
 export const answerPath = "/__tanstack_cloudflare/answer";
-/** Says which tab a request is of: each has a browser context, and so cookies, of its own. */
+/** Says which tab a request is of, and which browser context there: `<tab>.<context>`. */
 export const tabCookie = "__tanstack_cloudflare_tab";
 
 /** Whether the dev server answers a path: with a module, a file of `sources`, or for Vitest. */

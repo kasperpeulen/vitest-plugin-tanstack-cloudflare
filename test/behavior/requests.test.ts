@@ -55,17 +55,22 @@ test("sends a cookie to its path, until it ends", async () => {
   const cookie = async (url: string) =>
     ((await (await fetch(url)).json()) as { cookie?: string }).cookie;
   await fetch("/api/private");
-  expect(await cookie("/api/headers")).toBe("here=1; short=1");
+  expect(await cookie("/api/headers")).toBe("here=1; short=1; locked=1");
+  document.cookie = "locked=2; Path=/";
   expect(document.cookie).toBe("short=1");
   vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 11_000 });
   expect(document.cookie).toBe("");
+  document.cookie = "locked=2; Path=/";
+  expect(document.cookie).toBe("locked=2");
   vi.useRealTimers();
 });
 
 test("shows a script nothing of a redirect that it does not follow", async () => {
   await renderServer({ url: "/" });
-  const { type, status, headers } = await fetch("/api/leave", { redirect: "manual" });
-  expect([type, status, [...headers]]).toEqual(["opaqueredirect", 0, []]);
+  const response = await fetch("/api/leave", { redirect: "manual" });
+  for (const { type, status, headers } of [response, response.clone()]) {
+    expect([type, status, [...headers]]).toEqual(["opaqueredirect", 0, []]);
+  }
 });
 
 test("lets go of a response that never ends, with the page", async () => {
@@ -93,5 +98,34 @@ test("answers 500 for a handler that throws, and logs why", async () => {
 
 test("is a test of the browser, not the Worker's code", () => {
   expect(typeof window).toBe("object");
+  expect(import.meta.env.SSR).toBe(false);
   expect(new Request("/", { headers: { cookie: "a=1" } }).headers.has("cookie")).toBe(false);
+});
+
+test("follows a redirect to a file of public/", async () => {
+  await renderServer({ url: "/" });
+  const response = await fetch("/api/to-public");
+  expect(await response.text()).toContain("<svg");
+});
+
+test("stops a body that is aborted", async () => {
+  await renderServer({ url: "/" });
+  const abort = new AbortController();
+  const response = await fetch("/api/slow-body", { signal: abort.signal });
+  abort.abort();
+  await expect(response.text()).rejects.toThrow();
+});
+
+const { ORDER, MEDIA, CONFIG } = env as {
+  ORDER: { create(of: object): Promise<{ terminate(): Promise<void> }> };
+  MEDIA: { list(): Promise<{ objects: { key: string }[] }> };
+  CONFIG: { list: number[] };
+};
+test.for([1, 2])("starts without what another test left running, visit %i", async (visit) => {
+  expect((await MEDIA.list()).objects).toEqual([]);
+  expect((env as { CONFIG: typeof CONFIG }).CONFIG.list).toEqual([1]);
+  (env as { CONFIG: typeof CONFIG }).CONFIG.list.push(visit);
+  const instance = await ORDER.create({ id: "slow", params: { slow: true } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await instance.terminate();
 });

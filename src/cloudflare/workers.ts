@@ -184,15 +184,27 @@ export function setMain(module: Record<string, unknown>): void {
 // Before the app: a module of its server can read `env` as it loads.
 createBindings(options.bindings, options.migrations);
 
+/** Copies of the variables of `from`: a test can change what is in one. */
+function copiesOfVars(from: Record<string, unknown>): Record<string, unknown> {
+  const names = Object.keys(options.bindings.vars ?? {}).filter((name) => name in from);
+  return Object.fromEntries(names.map((name) => [name, copyOf(from[name])]));
+}
+
+function copyOf(value: unknown): unknown {
+  try {
+    return structuredClone(value);
+  } catch {
+    // A fake with functions, in place of the variable.
+    return value;
+  }
+}
+
 /** Every binding as the test found it. */
 export function resetBindings(): void {
   for (const binding of resettable) binding.reset();
   for (const name of Object.keys(env)) if (!(name in initial)) delete env[name];
   Object.assign(env, initial);
-  // A test can have changed what is in one.
-  for (const [name, value] of Object.entries(options.bindings.vars ?? {})) {
-    if (env[name] === configured[name]) env[name] = structuredClone(value);
-  }
+  Object.assign(env, copiesOfVars(initial));
 }
 
 /**
@@ -201,7 +213,7 @@ export function resetBindings(): void {
  */
 export function snapshot(): void {
   for (const binding of resettable) if (binding instanceof D1Database) binding.save();
-  initial = { ...env };
+  initial = { ...env, ...copiesOfVars(env) };
 }
 
 /** Drops the `snapshot()` of the test file before. */

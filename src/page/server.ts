@@ -82,7 +82,7 @@ async function handle(request: Request): Promise<Handled> {
     console.error(error);
     response = new registry.Response("Internal Server Error", { status: 500 });
   }
-  const { body, written } = drained(response);
+  const { body, written } = drained(response, request.signal);
   const finished = written.then(async () => {
     const { pathname } = new URL(request.url);
     if (!(await untilDone(() => work, now() + finishTimeout))) {
@@ -105,13 +105,22 @@ const writing = new Set<ReadableStreamDefaultReader<Uint8Array>>();
  * The body of a response, read to its end also when nobody reads it, like the
  * one of a redirect: the server writes all of it, and the next request waits.
  */
-function drained({ body }: Response): { body: ReadableStream | null; written: Promise<unknown> } {
+function drained(
+  { body }: Response,
+  signal: AbortSignal,
+): { body: ReadableStream | null; written: Promise<unknown> } {
   if (!body) return { body, written: Promise.resolve() };
   const reader = body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
   writing.add(reader);
   let written!: Promise<void>;
   const copy = new ReadableStream<Uint8Array>({
     start(controller) {
+      // As `fetch` does, also once the response is there.
+      const abort = () => {
+        controller.error(signal.reason);
+        reader.cancel(signal.reason).catch(() => {});
+      };
+      signal.addEventListener("abort", abort, { once: true });
       written = (async () => {
         try {
           for (;;) {
@@ -119,10 +128,11 @@ function drained({ body }: Response): { body: ReadableStream | null; written: Pr
             if (done) break;
             controller.enqueue(value);
           }
-          controller.close();
+          if (!signal.aborted) controller.close();
         } catch (error) {
           controller.error(error);
         } finally {
+          signal.removeEventListener("abort", abort);
           writing.delete(reader);
         }
       })();

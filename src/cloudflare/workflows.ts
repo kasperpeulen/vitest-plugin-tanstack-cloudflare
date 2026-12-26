@@ -107,7 +107,8 @@ class WorkflowInstance {
     this.#set({ status: "running" });
     const stopped = () => this.#status.status === "terminated";
     try {
-      const output = await run(new WorkflowStep((type) => this.#event(type), this.#undo, stopped));
+      const step = new WorkflowStep((type) => this.#event(type), this.#undo, stopped, this.#track);
+      const output = await run(step);
       this.#set({ status: "complete", output });
     } catch (error) {
       await this.#rollback(error as Error);
@@ -202,12 +203,19 @@ class WorkflowStep {
   readonly #event: (type: string) => Promise<unknown>;
   readonly #undo: Undo[];
   readonly #stopped: () => boolean;
+  readonly #track: (work: unknown) => void;
   #counts = new Map<string, number>();
 
-  constructor(event: (type: string) => Promise<unknown>, undo: Undo[], stopped: () => boolean) {
+  constructor(
+    event: (type: string) => Promise<unknown>,
+    undo: Undo[],
+    stopped: () => boolean,
+    track: (work: unknown) => void,
+  ) {
     this.#event = event;
     this.#undo = undo;
     this.#stopped = stopped;
+    this.#track = track;
   }
 
   // The code after a step does not run in an instance that was terminated.
@@ -232,7 +240,10 @@ class WorkflowStep {
     output = await attempt(config, async (count) => {
       await this.#orNever(undefined);
       context.attempt = count;
-      return structuredClone(await run(context));
+      const running = run(context);
+      // Also when the instance is terminated meanwhile, as this goes on.
+      this.#track(Promise.resolve(running).catch(() => {}));
+      return structuredClone(await running);
     });
     return this.#orNever(output);
   }

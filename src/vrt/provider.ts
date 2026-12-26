@@ -50,7 +50,8 @@ function browserPerTab(project: TestProject): BrowserProvider {
       delete: (id, module) => tab(id).mocker!.delete(id, module),
       clear: (id) => tab(id).mocker!.clear(id),
     },
-    getCommandsContext: (id) => tab(id).getCommandsContext(id),
+    // Vitest's commands ask the provider for the page too.
+    getCommandsContext: (id) => ({ ...tab(id).getCommandsContext(id), provider: tab(id) }),
     getCDPSession: (id) => tab(id).getCDPSession(id),
     openPage: (id, url, how) => tab(id).openPage(id, url, how),
     async close(how) {

@@ -85,7 +85,8 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
   ];
 }
 
-const sourcesOf = ({ start }: Options) => start?.srcDirectory ?? "src";
+/** The directory of the app's sources, as it is in a URL: without `./` or a `/` at the end. */
+const sourcesOf = ({ start }: Options) => path.posix.join(start?.srcDirectory ?? "src", ".");
 
 function page(options: Options): Plugin {
   let root = process.cwd();

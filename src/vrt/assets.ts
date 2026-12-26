@@ -121,7 +121,7 @@ export async function waitForAssets(widthChanged: boolean) {
       .filter(
         (image) =>
           (!image.complete || (widthChanged && responsiveImages.includes(image))) &&
-          (image.currentSrc || image.src),
+          (image.currentSrc || image.src || isResponsive(image)),
       )
       .map((image) =>
         withinTimeout(
