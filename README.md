@@ -153,7 +153,7 @@ Keep the references in [Git LFS](https://git-lfs.com), with this in `.gitattribu
 **/__screenshots__/**/*.png filter=lfs diff=lfs merge=lfs -text
 ```
 
-The [CI of this repository](.github/workflows/ci.yml) keeps the LFS objects in a cache, so a run only downloads new ones. Its first step starts the `docker pull` of the image in the background, so that the download overlaps with the checkout and the install: do the same in yours. It compares 1000 screenshots on a [Ubicloud](https://www.ubicloud.com) runner with references that were made on another computer. What that takes, in fast mode with a tab per core:
+The [CI of this repository](.github/workflows/ci.yml) keeps the LFS objects in a cache, so a run only downloads new ones. Its first step starts the `docker pull` of the image in the background, so the download overlaps with the checkout and the install: do the same in yours. It compares 1000 screenshots on a [Ubicloud](https://www.ubicloud.com) runner with references that were made on another computer. What that takes, in fast mode with a tab per core:
 
 | Runner                | The tests | The whole job | Per million screenshots |
 | --------------------- | --------: | ------------: | ----------------------: |
@@ -161,7 +161,7 @@ The [CI of this repository](.github/workflows/ci.yml) keeps the LFS objects in a
 | `ubicloud-premium-4`  |      24 s |          70 s |                   $4.70 |
 | `ubicloud-premium-8`  |      12 s |          65 s |                   $8.70 |
 
-About 40 seconds of the job go to Docker, which downloads the image of Chromium, so a faster runner costs more than it saves. The jobs are two or three runs each, and differ up to 20 seconds. The price is that of the seconds of the whole job at [Ubicloud's rates](https://www.ubicloud.com/docs/about/pricing) of December 2026, $0.0025, $0.004 and $0.008 per minute. Ubicloud bills by the minute: if it rounds each of these jobs up to two, that is $5, $8 and $16.
+About 40 seconds of the job go to Docker, which downloads the image of Chromium, so a faster runner costs more than it saves. The table is from before the pull started with the job, which takes about 10 seconds off. The jobs are two or three runs each, and differ up to 20 seconds. The price is that of the seconds of the whole job at [Ubicloud's rates](https://www.ubicloud.com/docs/about/pricing) of December 2026, $0.0025, $0.004 and $0.008 per minute. Ubicloud bills by the minute: if it rounds each of these jobs up to two, that is $5, $8 and $16.
 
 ## Without Vitest, and as a static build
 
