@@ -28,17 +28,19 @@ export async function answerElements(): Promise<void> {
   else await answerDevServer();
 }
 
-async function answerDevServer(): Promise<void> {
-  const join = () => askDevServer(joinEvent, { tab });
-  pageHost.listen?.({
-    heard(event, data) {
-      if (event === requestEvent) void answerElement(data as ElementRequest);
-    },
-    // The connection closed, and the dev server forgot this tab. When it is
-    // still gone by then, that closes another one, and so comes here again.
-    missed: () => void setTimeout(() => join().catch(() => {}), rejoinDelay),
+function answerDevServer(): Promise<void> {
+  return new Promise((joined) => {
+    // It fails when the connection closes, also as it opens. Then `missed()` has it try again.
+    const join = () => askDevServer<void>(joinEvent, { tab }).then(joined, () => {});
+    pageHost.listen?.({
+      heard(event, data) {
+        if (event === requestEvent) void answerElement(data as ElementRequest);
+      },
+      // The dev server forgot this tab.
+      missed: () => void setTimeout(join, rejoinDelay),
+    });
+    void join();
   });
-  await join();
 }
 
 async function answerElement({ id, context, url, headers }: ElementRequest): Promise<void> {

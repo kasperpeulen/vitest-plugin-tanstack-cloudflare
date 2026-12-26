@@ -126,12 +126,11 @@ Object.assign(globalThis, { WebSocketPair, WebSocketRequestResponsePair });
 // As in workerd with `nodejs_compat`. Better Auth asks for `node:async_hooks`
 // this way: a build leaves its `import()` of it to the browser, which fails.
 // With an `env`, as code that finds a `process` reads that without a check.
-const builtins: Record<string, unknown> = {
-  "node:async_hooks": asyncHooks,
-  async_hooks: asyncHooks,
-};
-const { process = { env: {} } } = globalThis as { process?: object };
-Object.assign(process, { getBuiltinModule: (id: string) => builtins[id] });
+type Process = { env: object; getBuiltinModule?(id: string): unknown };
+const { process = { env: {} } } = globalThis as { process?: Process };
+const { getBuiltinModule } = process;
+process.getBuiltinModule = (id) =>
+  /^(node:)?async_hooks$/.test(id) ? asyncHooks : getBuiltinModule?.(id);
 Object.assign(globalThis, { process });
 
 // Web Crypto of a Worker has MD5 too.

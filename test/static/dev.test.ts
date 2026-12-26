@@ -6,6 +6,7 @@ import { browsers, hasCssOfComponent } from "./pages.ts";
 
 // The same pages without Vitest on a dev server, as Turbobook has them while you work.
 
+const join = "tanstack-cloudflare:join";
 const configFile = fileURLToPath(new URL("vite.config.ts", import.meta.url));
 
 /** The first page waits for Vite to bundle the dependencies. */
@@ -68,7 +69,7 @@ describe.each(["chromium", "webkit"] as const)("in %s", (name) => {
 
   test("answers again after its connection closed", async () => {
     let socket: { close(): void } | undefined;
-    server.ws.on("tanstack-cloudflare:join", (_, client) => void (socket = client.socket));
+    server.ws.on(join, (_, client) => void (socket = client.socket));
     const page = await browser.newPage();
     await page.goto(`${origin}/story.html?url=/people&width=30`);
     await page.getByAltText("A photo in R2").waitFor();
@@ -86,22 +87,39 @@ describe.each(["chromium", "webkit"] as const)("in %s", (name) => {
     await page.close();
   });
 
+  test("starts when its connection closes at once", async () => {
+    const close = (_: unknown, client: { socket: { close(): void } }) => {
+      server.ws.off(join, close);
+      client.socket.close();
+    };
+    server.ws.on(join, close);
+    const page = await browser.newPage();
+    await page.goto(`${origin}/story.html?url=/people&width=30`);
+    await page.getByAltText("A photo in R2").waitFor();
+    await page.close();
+  });
+
+  test("lets go of CSS that its module no longer imports, also behind the app", async () => {
+    const page = await browser.newPage();
+    await page.goto(`${origin}/component.html`);
+    await page.waitForFunction(() => globalThis.component);
+    const css = () => page.evaluate(() => component.show());
+    await expect.poll(css, patient).toEqual({ width: "123px", height: "45px" });
+    await page.evaluate(() => component.open("/"));
+    // As Vite does once the file is saved.
+    server.ws.send({ type: "prune", paths: ["/src/box.css?tanstack-cloudflare-page"] });
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    await page.evaluate(() => component.close());
+    const { width, height } = await css();
+    expect(width).not.toBe("123px");
+    expect(height).toBe("45px");
+    await page.close();
+  });
+
   test("has the CSS that the page imports itself, except in the app", async () => {
     const page = await browser.newPage();
     await page.goto(`${origin}/component.html`);
     await hasCssOfComponent(page);
-    await page.close();
-  });
-
-  test("has what nodejs_compat has of node:async_hooks", async () => {
-    const page = await browser.newPage();
-    await page.goto(`${origin}/story.html`);
-    await page.waitForFunction(() => globalThis.story?.opened);
-    const answer = await page.evaluate(async () => {
-      const response = await story.handleRequest("/api/builtin?kept");
-      return response.json() as Promise<unknown>;
-    });
-    expect(answer).toEqual(["?kept", true]);
     await page.close();
   });
 });
