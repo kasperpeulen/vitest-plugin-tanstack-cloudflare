@@ -3,7 +3,7 @@ import { commands, page } from "vitest/browser";
 import { forgetEveryBitmap } from "../page/answered-elements.ts";
 import { registry } from "../page/registry.ts";
 import { loadLazyImages, waitForAssets } from "./assets.ts";
-import { renderWithFonts } from "./fonts.ts";
+import { loadFonts } from "./fonts.ts";
 import { mobile, viewports } from "./viewports.ts";
 
 // Compares the page that a test leaves open with its screenshots, before the
@@ -29,7 +29,7 @@ style.textContent = `
 document.head.append(style);
 
 forgetEveryBitmap();
-renderWithFonts();
+registry.loadFonts = loadFonts;
 
 // A test's own timers and frames may be fake.
 const requestFrame = window.requestAnimationFrame.bind(window);

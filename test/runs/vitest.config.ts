@@ -20,11 +20,13 @@ const localBrowser: Plugin = {
   },
 };
 
-/** Fonts that are there later than the CSS that has them, as over a network. */
+/** CSS that takes a while to load, and its fonts after it, as over a network. */
 const slowFonts: Plugin = {
   name: "slow-fonts",
   configureServer({ middlewares }) {
-    middlewares.use(({ url }, _, next) => void setTimeout(next, url?.includes(".ttf") ? 200 : 0));
+    middlewares.use(
+      ({ url }, _, next) => void setTimeout(next, /linked-font\.css|\.ttf/.test(url!) ? 200 : 0),
+    );
   },
 };
 
