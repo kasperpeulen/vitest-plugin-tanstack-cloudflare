@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import {
   cleanup,
   handleRequest,
@@ -7,6 +7,8 @@ import {
 } from "vitest-plugin-tanstack-cloudflare/test";
 // @ts-expect-error: its types are of a Worker, and those here of a browser.
 import { env } from "cloudflare:workers";
+
+import { closeOtherSites } from "./spy-on-fetch.ts";
 
 const json = async (url: string) => (await handleRequest(url)).json() as Promise<unknown>;
 
@@ -101,6 +103,29 @@ test("keeps the bindings for another visitor, who has no cookies", async () => {
   await newBrowserContext();
   expect(document.cookie).toBe("");
   expect(await (await env.MEDIA.get("from"))?.text()).toBe("the first");
+});
+
+test("has a spy on fetch call the original, also for another visitor", async () => {
+  const spy = closeOtherSites();
+  onTestFinished(() => spy.mockRestore());
+  for (const visitor of ["the first", "the second"]) {
+    if (visitor === "the second") await newBrowserContext();
+    await renderServer({ url: "/" });
+    expect(await (await fetch("/api/headers")).json()).toMatchObject({ host: location.host });
+    expect(await (await fetch("https://example.com/")).text()).toBe("closed: https://example.com");
+  }
+  expect(spy).toHaveBeenCalledTimes(4);
+  // The Worker asks itself for the rest of it.
+  expect(await (await fetch("/api/outer")).text()).toBe("soon");
+});
+
+test("gives a test the browser's own fetch, after one that left a spy", async () => {
+  expect(vi.isMockFunction(fetch)).toBe(false);
+  closeOtherSites();
+  await cleanup();
+  await newBrowserContext();
+  expect(vi.isMockFunction(fetch)).toBe(false);
+  vi.restoreAllMocks();
 });
 
 test("answers 500 for a handler that throws, and logs why", async () => {

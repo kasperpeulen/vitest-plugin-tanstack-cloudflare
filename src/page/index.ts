@@ -1,7 +1,7 @@
 import "./platform.ts";
 import { backgroundWork, resetBindings } from "../cloudflare/workers.ts";
 import { sendRequest } from "./app-requests.ts";
-import { closeContext, openContext } from "./browser-context.ts";
+import { closeContext, openContext, replaceContext } from "./browser-context.ts";
 import { leavePage, openPage } from "./page.ts";
 import { registry } from "./registry.ts";
 
@@ -71,12 +71,12 @@ export function handleRequest(input: RequestInfo | URL, init?: RequestInit): Pro
 
 /**
  * Another visitor: leaves the page, and opens a browser context without
- * cookies and with an empty storage. The databases and other bindings stay.
+ * cookies and with an empty storage. The databases and other bindings stay, and
+ * so does a spy on `fetch`.
  */
 export async function newBrowserContext(): Promise<void> {
   await leavePage();
-  closeContext();
-  openContext();
+  replaceContext();
 }
 
 /** What the plugin does after every test: leaves the page and the browser context, and resets the bindings. */

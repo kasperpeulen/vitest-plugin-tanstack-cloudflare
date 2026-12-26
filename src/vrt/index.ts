@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import type {} from "vitest/config";
 import { screenshotProvider } from "./provider.ts";
+import { comparing, reportScreenshots } from "./report.ts";
 
 const extension = import.meta.url.endsWith(".ts") ? "ts" : "js";
 const local = (file: string) => fileURLToPath(new URL(`./${file}.${extension}`, import.meta.url));
@@ -41,18 +42,21 @@ export function screenshots(): Plugin {
               screenshotOptions: { animations: "allow", caret: "initial" },
               // Without the platform and browser, which are always the same.
               resolveScreenshotPath: (of) =>
-                path.join(
-                  of.root,
-                  of.testFileDirectory,
-                  of.screenshotDirectory,
-                  of.testFileName,
-                  `${of.arg}${of.ext}`,
+                comparing(
+                  path.join(
+                    of.root,
+                    of.testFileDirectory,
+                    of.screenshotDirectory,
+                    of.testFileName,
+                    `${of.arg}${of.ext}`,
+                  ),
                 ),
             },
           },
         },
       },
     }),
+    configureVitest: ({ vitest }) => reportScreenshots(vitest, local("setup")),
     // With `optional` a font only shows if it is there within 100 ms. The
     // capture waits for the others.
     transform: {

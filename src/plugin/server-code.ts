@@ -80,7 +80,7 @@ export function serverEnv(environments: Environments): Plugin {
     transform: {
       filter: { code: "import.meta.env.SSR" },
       handler(code, id) {
-        if (isTestFile(fileOf(id))) return;
+        if (webWorker.test(id) || isTestFile(fileOf(id)) || importsVitest.test(code)) return;
         return { code: code.replaceAll("import.meta.env.SSR", "true"), map: null };
       },
     },
@@ -154,6 +154,9 @@ export function missingPackages(environments: Environments): Plugin {
   };
 }
 
+/** What a test file imports, like a helper with a spy on `fetch`, is code of the tests as well. */
+const importsVitest = /\b(?:from|import)\s*\(?\s*["']vitest[/"']/;
+
 type TestFiles = { dir?: string; include?: string[]; setupFiles?: string | string[] };
 
 const fileOf = (id: string) => normalizePath(id.replace(/\?.*$/, ""));
@@ -168,7 +171,27 @@ function testFiles(config: ResolvedConfig): (file: string) => boolean {
   ]);
 }
 
-/** For the other modules of the server. Not a test file: that is the browser's, with its `fetch`. */
+const webWorker = /[?&]worker_file\b/;
+
+/**
+ * A Web Worker of the app. The dev server has one environment for what a
+ * browser asks for, and that is the server's here. So the modules that the
+ * worker imports are compiled for a server, and it needs what those call.
+ */
+export function webWorkers(environments: Environments, globals: string): Plugin {
+  return {
+    name: "tanstack-cloudflare:web-workers",
+    enforce: "post",
+    applyToEnvironment: ({ name }) => name === environments.server,
+    transform: {
+      // One of `type=classic` has no imports.
+      filter: { id: /[?&]worker_file&type=module\b/ },
+      handler: (code) => ({ code: `import ${JSON.stringify(globals)};${code}`, map: null }),
+    },
+  };
+}
+
+/** For the other modules of the server. Not one of the tests: that is the browser's, with its `fetch`. */
 export function serverCode(environments: Environments): Plugin {
   let isTestFile: (file: string) => boolean = () => false;
   let cacheDir = "";
@@ -184,9 +207,10 @@ export function serverCode(environments: Environments): Plugin {
       filter: { code: mentions },
       handler(code, id) {
         const file = fileOf(id);
+        if (webWorker.test(id)) return;
         if (!/\.[cm]?[jt]sx?$/.test(file) || file.startsWith(own) || file.startsWith(cacheDir))
           return;
-        if (ofTests.test(file) || isTestFile(file)) return;
+        if (ofTests.test(file) || isTestFile(file) || importsVitest.test(code)) return;
         return compile(code, id);
       },
     },

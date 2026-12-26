@@ -1,7 +1,9 @@
 import { afterEach, expect } from "vitest";
 import { commands, page } from "vitest/browser";
+import { forgetEveryBitmap } from "../page/answered-elements.ts";
 import { registry } from "../page/registry.ts";
 import { waitForAssets } from "./assets.ts";
+import { mobile, viewports } from "./viewports.ts";
 
 // Compares the page that a test leaves open with its screenshots, before the
 // plugin closes it. A test asserts the state it leaves the page in: this only
@@ -14,10 +16,6 @@ declare module "vitest/browser" {
   }
 }
 
-// A small phone, and a common small laptop.
-const mobile = { name: "mobile", width: 390, height: 844 };
-const viewports = [mobile, { name: "desktop", width: 1366, height: 768 }];
-
 const style = document.createElement("style");
 style.textContent = `
   *, *::before, *::after {
@@ -28,6 +26,8 @@ style.textContent = `
   }
 `;
 document.head.append(style);
+
+forgetEveryBitmap();
 
 // A test's own timers and frames may be fake.
 const requestFrame = window.requestAnimationFrame.bind(window);

@@ -79,6 +79,16 @@ const bindings: Binding[] = [
 ];
 const saved = new Map<Binding, PropertyDescriptor | undefined>();
 
+const nativeCookie = Object.getOwnPropertyDescriptor(Document.prototype, "cookie")!;
+
+function newContext(): BrowserContext {
+  opened = new BrowserContext();
+  // In the browser's own cookies, which the app does not see: an `<img>` sends
+  // it, and so says which test it is of.
+  nativeCookie.set!.call(document, `${tabCookie}=${tab}.${opened.id}; path=/`);
+  return opened;
+}
+
 const followed = (event: Event) => followNavigation(event, context().store);
 
 export const currentContext = (): BrowserContext | undefined => opened;
@@ -92,17 +102,22 @@ export function openContext(): BrowserContext {
         "(iOS 26.2), Chrome and Edge from 102, and Firefox from 147.",
     );
   }
-  opened = new BrowserContext();
-  // In the browser's own cookies, which what follows hides from the app: an
-  // `<img>` sends it, and so says which test it is of.
-  document.cookie = `${tabCookie}=${tab}.${opened.id}; path=/`;
   for (const binding of bindings) {
     const { target, name, own } = binding;
     saved.set(binding, Object.getOwnPropertyDescriptor(target, name));
     Object.defineProperty(target, name, own);
   }
   navigation.addEventListener("navigate", followed);
-  return opened;
+  return newContext();
+}
+
+/**
+ * Opens another browser context in place of the one that is open. What the
+ * document has for the app stays, and so does a spy of the test on it.
+ */
+export function replaceContext(): void {
+  if (opened) newContext();
+  else openContext();
 }
 
 /** Closes the browser context, and puts back what the document had. */
@@ -123,12 +138,15 @@ export function closeContext(): void {
 
 // The server's `fetch`. A request to the app itself is one the server makes
 // while it handles another: it has no cookies of the browser, and does not
-// wait in its queue. A test that replaces the global `fetch` means this one.
+// wait in its queue: a spy on `fetch` that passes it on would have it wait for
+// the request that makes it. For other sites, a test that replaces the global
+// `fetch` means this one.
 registry.serverFetch = async (input, init) => {
+  const url = input instanceof Request ? input.url : new URL(input, window.location.href).href;
+  if (isAppUrl(new URL(url))) return handleByWorker(new registry.Request(input, init), true);
   if (globalThis.fetch !== contextFetch && globalThis.fetch !== pageFetchAtStart) {
     return globalThis.fetch(input, init);
   }
-  const request = new registry.Request(input, init);
-  return isAppUrl(new URL(request.url)) ? handleByWorker(request, true) : nativeFetch(request);
+  return nativeFetch(new registry.Request(input, init));
 };
 const pageFetchAtStart = globalThis.fetch;
