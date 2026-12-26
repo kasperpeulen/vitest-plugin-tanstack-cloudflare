@@ -36,7 +36,11 @@ function browserPerTab(project: TestProject): BrowserProvider {
   const tabs = new Map<string, PlaywrightBrowserProvider>();
   const tab = (id: string) => {
     let provider = tabs.get(id);
-    if (!provider) tabs.set(id, (provider = new PlaywrightBrowserProvider(project, options)));
+    if (!provider) {
+      // Each listens to the end of the process, which is no leak.
+      process.setMaxListeners(process.getMaxListeners() + 1);
+      tabs.set(id, (provider = new PlaywrightBrowserProvider(project, options)));
+    }
     return provider;
   };
   // Without a tab, for what is the same for all.

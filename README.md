@@ -41,7 +41,7 @@ The [tests of Playwright](examples/notes/tests/playwright) do the same, one for 
 
 Measure it on your own computer, from `examples/notes`: `node benchmark.mjs 5`.
 
-The same 500 tests exist for Next.js, for the plugin that this one comes from, [`@kasperpeulen/vitest-plugin-rsc`](https://www.npmjs.com/package/@kasperpeulen/vitest-plugin-rsc). In turn on the same computer, in fast mode with 6 tabs, those took 7.0 s where these took 5.3 s, and 16.5 s where these took 14.5 s with the screenshots of both in one local Chromium. Next.js does more for a page than TanStack Start, so this compares more than the plugins.
+The same 500 tests exist for Next.js, for the plugin that this one comes from, [`@kasperpeulen/vitest-plugin-rsc`](https://www.npmjs.com/package/@kasperpeulen/vitest-plugin-rsc). In turn on the same computer, in fast mode with 6 tabs, and by the `Duration` that Vitest prints, those took 7.0 s where these took 5.3 s, and 16.5 s where these took 14.5 s with the screenshots of both in one local Chromium. Next.js does more for a page than TanStack Start, so this compares more than the plugins.
 
 ## Set up
 
@@ -149,10 +149,10 @@ The [CI of this repository](.github/workflows/ci.yml) keeps the LFS objects in a
 | Runner                | The tests | The whole job | Per million screenshots |
 | --------------------- | --------: | ------------: | ----------------------: |
 | `ubicloud-standard-4` |      26 s |          86 s |                   $3.60 |
-| `ubicloud-premium-4`  |      24 s |          70 s |                   $4.60 |
+| `ubicloud-premium-4`  |      24 s |          70 s |                   $4.70 |
 | `ubicloud-premium-8`  |      12 s |          65 s |                   $8.70 |
 
-About 40 seconds of the job go to Docker, which downloads the image of Chromium, so a faster runner costs more than it saves. The jobs are two or three runs each, and differ up to 20 seconds. The price is that of the seconds of the whole job at [Ubicloud's rates](https://www.ubicloud.com/docs/about/pricing) of December 2026, $0.0025, $0.004 and $0.008 per minute. Ubicloud bills by the minute.
+About 40 seconds of the job go to Docker, which downloads the image of Chromium, so a faster runner costs more than it saves. The jobs are two or three runs each, and differ up to 20 seconds. The price is that of the seconds of the whole job at [Ubicloud's rates](https://www.ubicloud.com/docs/about/pricing) of December 2026, $0.0025, $0.004 and $0.008 per minute. Ubicloud bills by the minute: if it rounds each of these jobs up to two, that is $5, $8 and $16.
 
 ## How it works
 
@@ -180,7 +180,7 @@ A big app takes seconds to load the first time in a tab: 2 to 3 for this one. Af
 
 - **With fake timers, move the clock yourself.** The `page` of this package waits on the real one, where that of `vitest/browser` moves the fake one along.
 - **Requests take turns.** A tab cannot follow `AsyncLocalStorage` through requests at once. So a request that waits for another one of the page waits forever, a response that stays open holds up the next one for 5 seconds, and `test.concurrent` does not work.
-- **The Worker gets what `fetch`, `WebSocket`, links, forms and elements like `<img>` ask for.** `XMLHttpRequest`, `EventSource`, `sendBeacon()` and an `<iframe>` get to Vite's dev server.
+- **The Worker gets what `fetch`, `WebSocket`, links, forms and elements like `<img>` ask for.** `XMLHttpRequest`, `EventSource`, `sendBeacon()`, an `<iframe>`, and a script or stylesheet at a URL of the Worker get to Vite's dev server.
 - **A `fetch` of the Worker to another site is the tab's**, so CORS counts. Mock such a service, with [MSW](https://mswjs.io) or a spy on `fetch`.
 - **What a module of the Worker keeps in a variable stays** for the next test, as in an isolate of Cloudflare.
 - **The page shows once the server has written all of its HTML**, so a test does not see it stream in.

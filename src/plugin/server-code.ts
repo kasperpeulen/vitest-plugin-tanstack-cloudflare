@@ -145,7 +145,7 @@ function testFiles(config: ResolvedConfig): (file: string) => boolean {
   const { test = {} } = config as { test?: TestFiles };
   const { dir = config.root, include = configDefaults.include, setupFiles = [] } = test;
   return createFilter([
-    ...include.map((file) => path.resolve(dir, file)),
+    ...include.map((file) => path.resolve(config.root, dir, file)),
     ...[setupFiles].flat().map((file) => path.resolve(config.root, file)),
   ]);
 }

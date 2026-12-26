@@ -149,7 +149,7 @@ export class Sqlite {
 const leading = /^(\s|--.*\n|\/\*[\s\S]*?\*\/)+/;
 const ofTransaction = /^(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
 const outside =
-  /^((AT|DE)TACH|CREATE\s+TEMP(ORARY)?|CREATE\s+\w+\s+(IF\s+NOT\s+EXISTS\s+)?(temp|["'`[]temp["'`\]])\s*\.)/i;
+  /^((AT|DE)TACH\b|CREATE\s+TEMP(ORARY)?\b|CREATE\s+(\w+\s+)+["'`[]?temp["'`\]]?\s*\.)/i;
 
 function refuse(sql: string): void {
   const statement = sql.replace(leading, "");

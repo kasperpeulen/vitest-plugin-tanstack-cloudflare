@@ -6,7 +6,7 @@ import {
   versionOfModules,
 } from "@kasperpeulen/vitest-plugin-rsc/internal/utils";
 import type { EvaluatedModuleNode, ModuleRunner } from "vite/module-runner";
-import { forgetElements } from "./answered-elements.ts";
+import { forgetElements, imagesLoaded } from "./answered-elements.ts";
 import { sendRequest } from "./app-requests.ts";
 import {
   emptyDocument,
@@ -44,8 +44,10 @@ class Page {
   }
 
   async leave(): Promise<void> {
+    const loaded = imagesLoaded();
     this.#load.abort(new DOMException("The page was left before it had loaded.", "AbortError"));
     await this.started.catch(() => {});
+    await loaded;
     releaseAll(this.#releases);
   }
 }
