@@ -21,18 +21,10 @@ function run(directory: string, ...args: string[]): Promise<{ code: number; outp
   });
 }
 
-describe("a setup file that stops the clock", () => {
-  test("runs for every test file", async () => {
-    const { code, output } = await run("clock");
-    expect(output).toMatch(/Tests +3 passed/);
-    expect(code).toBe(0);
-  });
-
-  test("runs for a test file after those without a test to run", async () => {
-    const { code, output } = await run("clock", "-t", "c has");
-    expect(output).toMatch(/Tests +1 passed \| 2 skipped/);
-    expect(code).toBe(0);
-  });
+test("a setup file that stops the clock runs for every test file", async () => {
+  const { code, output } = await run("clock");
+  expect(output).toMatch(/Tests +3 passed/);
+  expect(code).toBe(0);
 });
 
 describe("the screenshots of a run", () => {

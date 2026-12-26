@@ -42,6 +42,7 @@ class Report implements Reporter {
     if (config.mergeReports) return;
     const projects = new Set(modules.map(({ project }) => project));
     const own = [...projects].filter((it) => it.config.setupFiles.includes(this.#setup));
+    if (own.length === 0) return;
     const left = [...new Set(own.flatMap((project) => leftOut(project, modules)))].sort();
     // Not on stdout, where a reporter can write JSON.
     logger.error(`${compared.size} screenshots compared`);

@@ -57,7 +57,9 @@ let lastNow = 0;
 export function withRealClock<T>(read: () => T): T {
   const before = current;
   const now = () => (lastNow = Math.max(lastNow + 1, realNow()));
-  current = Object.create(RealDate, { now: { value: now } }) as DateConstructor;
+  current = class extends RealDate {
+    static override now = now;
+  } as unknown as DateConstructor;
   try {
     return read();
   } finally {

@@ -61,7 +61,13 @@ export default defineConfig({
       },
       {
         root: file("."),
-        test: { name: "runs", include: ["runs/runs.test.ts"], testTimeout: 60_000 },
+        test: {
+          name: "runs",
+          include: ["runs/runs.test.ts"],
+          testTimeout: 60_000,
+          // After the others, whose browsers it would slow down with its own.
+          sequence: { groupOrder: 1 },
+        },
       },
       {
         root: file("."),

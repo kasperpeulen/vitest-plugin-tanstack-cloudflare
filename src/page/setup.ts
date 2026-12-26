@@ -21,7 +21,11 @@ if (isFirstFile) {
 function importAnew(): void {
   const { runner } = (window as unknown as { __vitest_browser_runner__: { runner: Importer } })
     .__vitest_browser_runner__;
-  const importFile = runner.importFile;
+  const { importFile } = runner;
+  // Of Vitest's own: without this a new name of it would bring that back unseen.
+  if (typeof importFile !== "function") {
+    throw new Error("vitest-plugin-tanstack-cloudflare: this version of Vitest is not supported.");
+  }
   runner.importFile = (...args) => withRealClock(() => importFile(...args));
 }
 type Importer = { importFile(file: string, mode: "setup" | "collect"): Promise<unknown> };
