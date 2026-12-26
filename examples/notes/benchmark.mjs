@@ -2,6 +2,7 @@
 // else the computer does reaches all of them: node benchmark.mjs [rounds] [names...]
 import { spawnSync } from "node:child_process";
 import { cpus, loadavg } from "node:os";
+import { stripVTControlCharacters } from "node:util";
 
 const vitest = ["vitest", "run"];
 const screenshots = [...vitest, "-c", "vitest.vrt.config.ts"];
@@ -21,10 +22,11 @@ const chosen = names.length ? names : Object.keys(runs);
 
 function run({ command, mode }) {
   const start = performance.now();
-  const env = { ...process.env, TANSTACK_CLOUDFLARE_MODE: mode ?? "", FORCE_COLOR: "0" };
+  const env = { ...process.env, TANSTACK_CLOUDFLARE_MODE: mode ?? "" };
   const { stdout, stderr } = spawnSync("pnpm", ["exec", ...command], { env, encoding: "utf8" });
   const seconds = (performance.now() - start) / 1000;
-  if (!/\b500 passed\b/.test(stdout)) throw new Error(`Not all passed:\n${stdout}\n${stderr}`);
+  if (!/\b500 passed\b/.test(stripVTControlCharacters(stdout)))
+    throw new Error(`Not all passed:\n${stdout}\n${stderr}`);
   return seconds;
 }
 
