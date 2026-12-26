@@ -25,7 +25,23 @@ This is a real request to your Worker, real SQL, HTML of the server that React h
 
 ## How fast
 
-<!-- benchmark -->
+The 500 tests of [`examples/notes`](examples/notes), an app with accounts and notes, on a Ryzen 7 255 with 16 threads. The time is that of the whole command, start included, with a warm cache.
+
+|                                                | 500 tests | per test | with one worker |
+| ---------------------------------------------- | --------: | -------: | --------------: |
+| Fast mode                                      | **5.9 s** |    12 ms |          12.1 s |
+| Fidelity mode, with SSR and hydration          | **6.8 s** |    14 ms |          14.5 s |
+| Fast mode, and 1000 screenshots                |    10.5 s |    21 ms |                 |
+| Fidelity mode, and 1000 screenshots            |    11.2 s |    22 ms |                 |
+| Playwright, with the built Worker in `workerd` |    57.9 s |   116 ms |                 |
+
+Medians of five rounds, in which each took its turn. The slowest and the fastest run of a row are at most 6% apart. All have 8 workers, half of the threads. The time per test is the total divided by 500: with one worker, a test takes 24 ms in fast mode.
+
+The [tests of Playwright](examples/notes/tests/playwright) do the same, one for one. They share one Worker and one database, so each signs up people of its own.
+
+Measure it on your own computer, from `examples/notes`: `node benchmark.mjs 5`.
+
+The same 500 tests exist for Next.js, for the plugin that this one comes from, [`@kasperpeulen/vitest-plugin-rsc`](https://www.npmjs.com/package/@kasperpeulen/vitest-plugin-rsc). In turn on the same computer, in fast mode with 6 tabs, those took 7.0 s where these took 5.3 s, and 16.5 s where these took 14.5 s with the screenshots of both in one local Chromium. Next.js does more for a page than TanStack Start, so this compares more than the plugins.
 
 ## Set up
 
@@ -115,7 +131,7 @@ Now every test that passes also compares the page it leaves open with two refere
 
 One pixel that differs fails the test, and that works because every machine renders the same ones:
 
-- Chromium runs in Playwright's `linux/amd64` image, pinned by its digest. The first run starts the container, and it stays up for the next. You need Docker, Playwright 1.66 like the image, and on a Mac [host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop) on.
+- Chromium runs in Playwright's `linux/amd64` image, one for each tab, pinned by its digest. The first run starts the container, and it stays up for the next. You need Docker, Playwright 1.66 like the image, and on a Mac [host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop) on.
 - Flags of Chromium turn off what depends on the CPU or on the frame before.
 - A capture waits for fonts, images and the page's own reaction to its size, and for nothing else. So end a test with an assertion on what the page shows, and not on its URL.
 - A font with `font-display: optional` gets `swap`: otherwise it only shows if it is there within 100 ms.
@@ -128,7 +144,15 @@ Keep the references in [Git LFS](https://git-lfs.com), with this in `.gitattribu
 **/__screenshots__/**/*.png filter=lfs diff=lfs merge=lfs -text
 ```
 
-The [CI of this repository](.github/workflows/ci.yml) keeps the LFS objects in a cache, so a run only downloads new ones, and compares 1000 screenshots on a [Ubicloud](https://www.ubicloud.com) runner with references that were made on a laptop.
+The [CI of this repository](.github/workflows/ci.yml) keeps the LFS objects in a cache, so a run only downloads new ones. It compares 1000 screenshots on a [Ubicloud](https://www.ubicloud.com) runner with references that were made on another computer. What that takes, in fast mode with a tab per core:
+
+| Runner                | The tests | The whole job | Per million screenshots |
+| --------------------- | --------: | ------------: | ----------------------: |
+| `ubicloud-standard-4` |      26 s |          86 s |                   $3.60 |
+| `ubicloud-premium-4`  |      24 s |          70 s |                   $4.60 |
+| `ubicloud-premium-8`  |      12 s |          65 s |                   $8.70 |
+
+About 40 seconds of the job go to Docker, which downloads the image of Chromium, so a faster runner costs more than it saves. The jobs are two or three runs each, and differ up to 20 seconds. The price is that of the seconds of the whole job at [Ubicloud's rates](https://www.ubicloud.com/docs/about/pricing) of December 2026, $0.0025, $0.004 and $0.008 per minute. Ubicloud bills by the minute.
 
 ## How it works
 
