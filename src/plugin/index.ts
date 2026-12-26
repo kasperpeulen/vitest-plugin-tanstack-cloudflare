@@ -12,12 +12,13 @@ import {
   serverStyles,
 } from "./server-code.ts";
 import type { Bindings } from "../cloudflare/bindings.ts";
-import { APP, renameEnvironments, SERVER } from "./environments.ts";
+import { APP, type Environments, renameEnvironments, SERVER } from "./environments.ts";
 import { cachedStyles } from "./cached-styles.ts";
 import { corePlugins } from "./core.ts";
 import { bundledRouter } from "./dependencies.ts";
 import { elementRequests } from "./element-requests.ts";
 import { resolveSpeedFeatures, type ModeOptions } from "./mode.ts";
+import { staticBuild, type StaticBuild } from "./static-build.ts";
 
 export type { Bindings };
 
@@ -30,6 +31,12 @@ export interface Options extends Bindings, ModeOptions {
   main?: string;
   /** The options of TanStack Start's own Vite plugin, as in the app's `vite.config.ts`. */
   start?: Parameters<typeof tanstackStart>[0];
+  /**
+   * The Vite environment that a static build of your pages is, with the code
+   * of the server in it. Default: `"client"`. A dev server and Vitest always
+   * have it in `client`.
+   */
+  serverEnvironment?: string;
 }
 
 export type { Mode, SpeedOptions } from "./mode.ts";
@@ -72,16 +79,19 @@ const startPackages = [
 
 /** Runs a TanStack Start app on Cloudflare Workers in the tab of a Vitest Browser Mode test. */
 export function tanstackCloudflare(options: Options = {}): PluginOption {
+  const environments: Environments = { server: SERVER };
+  const build = staticBuild(environments);
   return [
+    page(options, environments, build),
+    build.plugins,
     corePlugins(),
     elementRequests(sourcesOf(options)),
     cachedStyles(),
-    page(options),
-    renameEnvironments(tanstackStart(options.start)),
-    serverEnv(),
-    serverStyles(),
-    serverCode(),
-    missingPackages(),
+    renameEnvironments(tanstackStart(options.start), environments),
+    serverEnv(environments),
+    serverStyles(environments, sourcesOf(options)),
+    serverCode(environments),
+    missingPackages(environments),
     bundledRouter(),
   ];
 }
@@ -94,13 +104,14 @@ type TestOptions = {
   browser?: { dependencySourcemaps?: boolean };
 };
 
-function page(options: Options): Plugin {
+function page(options: Options, environments: Environments, build: StaticBuild): Plugin {
   let root = process.cwd();
   let start: string | undefined;
   return {
     name: "tanstack-cloudflare",
     enforce: "pre",
-    config(config) {
+    config(config, { command }) {
+      if (command === "build") environments.server = options.serverEnvironment ?? SERVER;
       root = path.resolve(config.root ?? process.cwd());
       // React and every other package run what they run on a deployment.
       process.env.NODE_ENV = "production";
@@ -129,7 +140,7 @@ function page(options: Options): Plugin {
           },
         },
         environments: {
-          [SERVER]: {
+          [environments.server]: {
             // `worker` before what a browser gets: React's server renderer for a
             // scheduler of messages, and TanStack's code for a server.
             resolve: { conditions: ["worker", "module", "production"] },
@@ -175,7 +186,9 @@ function page(options: Options): Plugin {
         const file = path.posix.resolve(path.posix.dirname(importer ?? "/"), id);
         if (/^[./]/.test(id) && file.startsWith(own)) return file;
         // Without the `#`, which would start the fragment of a URL.
-        if (id === SERVER_FN_RESOLVER && this.environment.name === SERVER) {
+        // A build has Start's own, with the ids of its compiler there.
+        const { name, mode } = this.environment;
+        if (id === SERVER_FN_RESOLVER && name === environments.server && mode !== "build") {
           return "\0virtual:tanstack-cloudflare/server-functions";
         }
         // Its scripts would load the app's browser code as the server's.
@@ -199,7 +212,7 @@ function page(options: Options): Plugin {
       }
       if (id === `\0${OPTIONS}`) return optionsModule(options, root);
       if (id === `\0${FILES}`)
-        return filesModule(this.environment.config.publicDir, sourcesOf(options));
+        return filesModule(this.environment.config, sourcesOf(options), build);
       if (id === `\0${START_MANIFEST}`) {
         return "export const tsrStartManifest = () => ({ routes: {} });";
       }
@@ -255,13 +268,18 @@ function migrationsIn(directory: string): string[] {
     });
 }
 
-function filesModule(directory: string, sources: string): string {
+function filesModule(
+  { publicDir: directory, base, command }: { publicDir: string; base: string; command: string },
+  sources: string,
+  { pageInfo }: StaticBuild,
+): string {
   const files = existsSync(directory) ? readdirSync(directory, { recursive: true }) : [];
   const paths = files
     .map(String)
     // Not the directories: the app can have a page at the same path.
     .filter((file) => statSync(path.join(directory, file), { throwIfNoEntry: false })?.isFile())
-    .map((file) => `/${normalizePath(file)}`);
+    .map((file) => path.posix.join(command === "build" ? base : "/", normalizePath(file)));
   return `export const publicFiles = ${JSON.stringify(paths)};
-export const sources = ${JSON.stringify(sources)};`;
+export const sources = ${JSON.stringify(sources)};
+export const build = ${JSON.stringify(pageInfo())};`;
 }

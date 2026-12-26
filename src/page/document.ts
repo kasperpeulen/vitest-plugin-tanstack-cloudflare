@@ -13,6 +13,9 @@
 // After document.ts of e2e-stories, without what is Next's: its payload, its
 // redirects in a `<meta>`, a node in a container and the kept app's root.
 
+/// <reference path="./virtual.d.ts" />
+import { build } from "virtual:tanstack-cloudflare/files";
+
 /** An entry of the history: its URL and its state. */
 export type HistoryEntry = { url: string; state: unknown };
 
@@ -21,6 +24,27 @@ const attributesOf = (element: Element) =>
   Array.from(element.attributes, ({ name, value }) => [name, value] as const);
 
 let unload: (() => void) | undefined;
+
+// The URL of the document without a page.
+let runnerUrl: string | undefined;
+
+/**
+ * Has the current entry of the history be this one. WebKit throws after
+ * 100 calls in 10 seconds of all the frames of a tab, so not when it is already.
+ */
+function replaceEntry(url: string, state: unknown): void {
+  if (window.location.href === url && window.history.state === state) return;
+  window.history.replaceState(state, "", url);
+}
+
+/** Puts back the URL that the document had before its pages. */
+export function restoreUrl(): void {
+  if (runnerUrl !== undefined && window.location.href !== runnerUrl) {
+    window.history.replaceState(null, "", runnerUrl);
+  }
+  runnerUrl = undefined;
+}
+
 // What the browser code of a kept app added to the `<head>`: its CSS. It stays as its pages are left, until the app is.
 const keptNodes = new Set<ChildNode>();
 
@@ -98,7 +122,7 @@ export async function loadDocument(
   unloadDocument();
 
   // What was here before the page. Everything else is the page's to lose.
-  const runnerUrl = window.location.href;
+  runnerUrl ??= window.location.href;
   const runnerBody = document.body;
   const runnerAttributes = elements(document).map(attributesOf);
   const reactTargets: object[] = [document, document.documentElement, document.head];
@@ -129,7 +153,6 @@ export async function loadDocument(
         else removeNode(node);
       }
     }
-    if (window.location.href !== runnerUrl) window.history.replaceState(null, "", runnerUrl);
     document.head.append(...parked);
     runnerBody.append(...pageBody.childNodes);
     // A body that never showed has no parent: the runner's stays.
@@ -151,6 +174,13 @@ export async function loadDocument(
   // A parsed document has no scripting, so its scripts do not run, also not
   // once they are moved.
   const page = new DOMParser().parseFromString(html, "text/html");
+  // The CSS of the app's entries, which Vite's client adds with a dev server.
+  for (const href of build?.styles ?? []) {
+    const link = page.createElement("link");
+    link.rel = "stylesheet";
+    link.href = href;
+    page.head.append(link);
+  }
   const loaded = (parent: Element) =>
     Promise.race([
       Promise.all(
@@ -161,10 +191,10 @@ export async function loadDocument(
   // Before the page is in the document, which resolves its relative URLs
   // against it, and before its scripts run.
   if (after) {
-    window.history.replaceState(after.state, "", after.url);
+    replaceEntry(after.url, after.state);
     window.history.pushState(null, "", url);
   } else {
-    window.history.replaceState(null, "", url);
+    replaceEntry(url, null);
   }
 
   const headLoaded = page.head.querySelector("link") ? loaded(page.head) : undefined;

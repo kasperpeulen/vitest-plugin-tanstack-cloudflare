@@ -1,0 +1,4 @@
+/* Of the app's entries, where box.css is of a page that loads later. */
+:root {
+  --root-css: loaded;
+}

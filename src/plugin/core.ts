@@ -5,11 +5,10 @@ import type { Plugin } from "vite";
 // the page that a module runner in the tab evaluates, its channel to the dev
 // server, and what makes both fast. It comes with React Server Components,
 // which TanStack Start's server does not render. So this takes the plugins
-// that know nothing of them.
+// that know nothing of them, and has a static build of its own: static-build.ts.
 
 const core = [
   "rsc:page-vite-client",
-  "vitest-plugin-rsc:static-build",
   "rsc:run-in-browser",
   "rsc:msw-dependencies",
   "rsc:dependency-source-map",
