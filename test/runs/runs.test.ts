@@ -27,6 +27,13 @@ test("a setup file that stops the clock runs for every test file", async () => {
   expect(code).toBe(0);
 });
 
+test("a page gets its full height at once, with its lazy images, and its sources once", async () => {
+  onTestFinished(() => rm(file("resizes/__screenshots__"), { recursive: true, force: true }));
+  const { code, output } = await run("resizes", "-u");
+  expect(output).toMatch(/Tests +7 passed/);
+  expect(code).toBe(0);
+});
+
 describe("the screenshots of a run", () => {
   const screenshots = file("images/__screenshots__");
   const one = `${screenshots}/sizes.test.ts/a-small-image-mobile.png`;

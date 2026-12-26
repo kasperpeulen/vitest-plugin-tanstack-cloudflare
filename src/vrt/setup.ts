@@ -2,7 +2,7 @@ import { afterEach, expect } from "vitest";
 import { commands, page } from "vitest/browser";
 import { forgetEveryBitmap } from "../page/answered-elements.ts";
 import { registry } from "../page/registry.ts";
-import { waitForAssets } from "./assets.ts";
+import { loadLazyImages, waitForAssets } from "./assets.ts";
 import { mobile, viewports } from "./viewports.ts";
 
 // Compares the page that a test leaves open with its screenshots, before the
@@ -99,6 +99,7 @@ async function sizeViewport({ width, height }: typeof mobile): Promise<void> {
   let shown = resized ? 0 : window.innerHeight;
   try {
     frame.style.width = `${width}px`;
+    await loadLazyImages();
     let full = measureHeight(frame, height);
     for (let count = 0; count < 3; count++) {
       frame.style.height = `${full}px`;
@@ -108,7 +109,8 @@ async function sizeViewport({ width, height }: typeof mobile): Promise<void> {
         shown = full;
       }
       endAnimations();
-      await waitForAssets(resized);
+      // After the first time only the height is new.
+      await waitForAssets(resized && count === 0);
       const now = measureHeight(frame, height);
       frame.style.height = `${full}px`;
       if (now === full) return;

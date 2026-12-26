@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 // The browser of the screenshots: Chromium in Playwright's own image, in
@@ -6,6 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 // After test/vrt-browser.ts of mealdrop-lfs.
 
 // By digest: the same Chromium, fonts and libraries for as long as it stays.
+// .github/workflows/ci.yml pulls it too.
 const version = "1.66.0";
 const image = `mcr.microsoft.com/playwright:v${version}-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe`;
 const container = `vrt-chromium-${version}`;
@@ -23,6 +27,22 @@ function state(): string | undefined {
   }
 }
 
+/** The directory of the project's own Playwright, which has to be the one of the image. */
+function playwrightCore(): string {
+  const manifest = [
+    "@vitest/browser-playwright",
+    "playwright/package.json",
+    "playwright-core/package.json",
+  ].reduce((from, id) => createRequire(from).resolve(id), import.meta.url);
+  const { version: installed } = JSON.parse(readFileSync(manifest, "utf8")) as { version: string };
+  if (installed !== version) {
+    throw new Error(
+      `The screenshots need playwright ${version}, as in their image, and this is ${installed}.`,
+    );
+  }
+  return path.dirname(manifest);
+}
+
 async function answers(): Promise<boolean> {
   try {
     await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) });
@@ -33,6 +53,8 @@ async function answers(): Promise<boolean> {
 }
 
 export async function setup(): Promise<void> {
+  // Also for a container that is up, as this project may not have started it.
+  const core = playwrightCore();
   const current = state();
   if (current !== `${image} true`) {
     if (current !== undefined) docker("rm", "--force", container);
@@ -41,12 +63,14 @@ export async function setup(): Promise<void> {
     const options = ["--network", "host", "--init", "--ipc", "host", "--user", "pwuser"];
     // The references are of amd64: arm64 renders other pixels.
     options.push("--platform", "linux/amd64", "--workdir", "/home/pwuser");
-    const command = ["npx", "--yes", `playwright@${version}`, "run-server"];
     // `--unsafe` lets Vitest pass Chromium its arguments.
-    command.push("--port", String(port), "--host", "127.0.0.1", "--unsafe");
-    docker("run", "--detach", "--name", container, ...options, image, ...command);
+    const command = ["node", "playwright-core/cli.js", "run-server", "--unsafe"];
+    command.push("--port", String(port), "--host", "127.0.0.1");
+    docker("create", "--name", container, ...options, image, ...command);
+    // A copy and not a mount: the container outlives a run, and maybe the project.
+    docker("cp", core, `${container}:/home/pwuser/playwright-core`);
+    docker("start", container);
   }
-  // Its first start fetches Playwright from npm.
   const deadline = Date.now() + 60_000;
   while (!(await answers()) || state() !== `${image} true`) {
     // Not running: another server has the port.

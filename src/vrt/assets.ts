@@ -70,6 +70,19 @@ async function waitForBackgroundImage(url: string) {
   await waitForImage(image);
 }
 
+function waitForImages(images: HTMLImageElement[]) {
+  return Promise.all(
+    images
+      .filter((image) => image.currentSrc || image.src || isResponsive(image))
+      .map((image) =>
+        withinTimeout(
+          waitForImage(image),
+          () => `The image ${image.currentSrc || image.src} did not load`,
+        ),
+      ),
+  );
+}
+
 async function withinTimeout(wait: Promise<unknown>, what: () => string) {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -85,6 +98,23 @@ async function withinTimeout(wait: Promise<unknown>, what: () => string) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+// A lazy image loads once it is near the viewport, which for one below the
+// fold is never: the capture shows the whole page, so it loads now.
+function startLazyImages(images: HTMLImageElement[]) {
+  const lazy = images.filter((image) => image.loading === "lazy" && !image.complete);
+  for (const image of lazy) image.loading = "eager";
+  return lazy;
+}
+
+// Before the page's height is measured first: one without a size in the HTML
+// changes it when it loads, and the viewport would have to grow once more.
+// Not a responsive one: this early Chromium can still have the larger source
+// of the test before, and takes that.
+export async function loadLazyImages() {
+  const images = collectImages().filter((image) => !isResponsive(image));
+  await waitForImages(startLazyImages(images));
 }
 
 // Before the page's height is measured again: an image that loads can
@@ -111,24 +141,10 @@ export async function waitForAssets(widthChanged: boolean) {
     }
     await Promise.resolve();
   }
-  // A lazy image loads once it is near the viewport, which for one below the
-  // fold is never: the capture shows the whole page, so it loads now.
-  for (const image of images) {
-    if (image.loading === "lazy" && !image.complete) image.loading = "eager";
-  }
-  await Promise.all(
-    images
-      .filter(
-        (image) =>
-          (!image.complete || (widthChanged && responsiveImages.includes(image))) &&
-          (image.currentSrc || image.src || isResponsive(image)),
-      )
-      .map((image) =>
-        withinTimeout(
-          waitForImage(image),
-          () => `The image ${image.currentSrc || image.src} did not load`,
-        ),
-      ),
+  // Those that the page rendered for its new size.
+  startLazyImages(images);
+  await waitForImages(
+    images.filter((image) => !image.complete || (widthChanged && responsiveImages.includes(image))),
   );
   await Promise.all(
     backgroundImageUrls().map((url) =>
