@@ -92,6 +92,8 @@ jobs:
   package:
     name: The package, on pkg.pr.new
     needs: [check, test, conformance, screenshots]
+    # Nothing of the tests: it fails as long as the app is not there.
+    continue-on-error: true
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
