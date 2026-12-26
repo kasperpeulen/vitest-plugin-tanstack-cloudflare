@@ -16,7 +16,11 @@ const ofHost: UserConfig = {
   environments: {
     stories: {
       consumer: "client",
-      build: { emptyOutDir: false, rolldownOptions: { input: `${root}/story.html` } },
+      build: {
+        emptyOutDir: false,
+        assetsDir: "of-host",
+        rolldownOptions: { input: `${root}/story.html` },
+      },
     },
   },
   builder: {

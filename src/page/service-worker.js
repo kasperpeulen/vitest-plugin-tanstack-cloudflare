@@ -3,7 +3,7 @@
 // only passes on, so it can stop and start at any time. The other half is in
 // element-requests.ts.
 
-// Also a stylesheet: the page asks for an image as one to have the browser forget it.
+// A stylesheet too, for `forgetElements()` of answered-elements.ts.
 const elements = ["image", "video", "audio", "track", "font", "style"];
 
 addEventListener("install", () => skipWaiting());
@@ -35,5 +35,11 @@ async function askPage(request, clientId) {
   const headers = { ...Object.fromEntries(request.headers), "sec-fetch-dest": request.destination };
   page.postMessage({ url: request.url, headers }, [port2]);
   const answer = await answered;
-  return answer && new Response(answer.body, answer);
+  if (!answer) return;
+  const response = new Response(answer.body, answer);
+  // Another page, or the next one here, can have something else at this URL.
+  // Without this a browser shows the image it has, also after a `max-age` of the
+  // Worker, and WebKit does with `no-store` too.
+  response.headers.set("vary", "*");
+  return response;
 }

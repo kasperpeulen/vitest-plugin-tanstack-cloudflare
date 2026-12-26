@@ -29,8 +29,8 @@ let unload: (() => void) | undefined;
 let runnerUrl: string | undefined;
 
 /**
- * Has the current entry of the history be this one. WebKit throws from the
- * 100th call in 10 seconds of all the frames of a tab, so not when it is already.
+ * Has the current entry of the history be this one. WebKit throws after
+ * 100 calls in 10 seconds of all the frames of a tab, so not when it is already.
  */
 function replaceEntry(url: string, state: unknown): void {
   if (window.location.href === url && window.history.state === state) return;

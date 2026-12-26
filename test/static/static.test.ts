@@ -137,6 +137,26 @@ describe.each(["production", "host"])("built in mode %s", (mode) => {
       await expect.poll(() => widthOf(first, "A photo in R2")).toBe(50);
     });
 
+    test("shows each frame of a page its own image at one URL", async ({ open, expect }) => {
+      const page = await open("/");
+      const widths = [40, 50, 60];
+      const seen = () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll("iframe")].map((frame) => {
+            const image = frame.contentDocument!.querySelector("[alt='A photo in R2']");
+            return (image as HTMLImageElement | null)?.naturalWidth;
+          }),
+        );
+      // One after another: WebKit has frames that ask at the same time wait for one answer.
+      for (const [i, width] of widths.entries()) {
+        await page.evaluate((width) => {
+          const frame = document.body.appendChild(document.createElement("iframe"));
+          frame.src = `/story.html?url=/people&width=${width}`;
+        }, width);
+        await expect.poll(seen).toEqual(widths.slice(0, i + 1));
+      }
+    });
+
     test("asks again for the next story in the same document", async ({ open, expect }) => {
       const page = await open("/people", 50);
       await expect.poll(() => widthOf(page, "A photo in R2")).toBe(50);
@@ -144,6 +164,14 @@ describe.each(["production", "host"])("built in mode %s", (mode) => {
         await page.evaluate((width) => story.open("/people", width), width);
         await expect.poll(() => widthOf(page, "A photo in R2")).toBe(Number(width));
       }
+    });
+
+    test("asks again for the next document in the same tab", async ({ open, expect }) => {
+      const page = await open("/people", 50);
+      await expect.poll(() => widthOf(page, "A photo in R2")).toBe(50);
+      await page.goto(new URL("/story.html?url=/people&width=60", page.url()).href);
+      await page.getByRole("heading", { name: "People" }).waitFor();
+      await expect.poll(() => widthOf(page, "A photo in R2")).toBe(60);
     });
 
     test("answers a player that asks for a part of a file", async ({ open, expect }) => {

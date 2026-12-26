@@ -20,7 +20,16 @@ export function isAppUrl(url: URL): boolean {
   const isFile = build
     ? url.pathname.startsWith(build.assets)
     : isOfDevServer(url.pathname, sources);
-  return !isFile && !publicFiles.includes(decodeURI(url.pathname));
+  return !isFile && !publicFiles.includes(decoded(url.pathname));
+}
+
+/** `pathname` as the name of a file. One like `/100%` is of none. */
+function decoded(pathname: string): string {
+  try {
+    return decodeURI(pathname);
+  } catch {
+    return pathname;
+  }
 }
 
 // A page of another origin is not the app's: a browser would leave the app for

@@ -10,17 +10,19 @@ import wasmUrl from "@sqlite.org/sqlite-wasm/sqlite3.wasm?url";
 // engine, with their limits. Every call is synchronous.
 
 const shared = await sharedModule(new URL(wasmUrl, globalThis.location.href).href);
-type Init = (options?: { instantiateWasm: InstantiateWasm }) => Promise<Sqlite3Static>;
 type InstantiateWasm = (
   imports: WebAssembly.Imports,
   done: (instance: WebAssembly.Instance) => void,
 ) => void;
-export const sqlite3: Sqlite3Static = await (sqlite3InitModule as Init)(
-  // Without one, SQLite fetches and compiles its own.
-  shared && {
-    instantiateWasm: (imports, done) => void WebAssembly.instantiate(shared, imports).then(done),
-  },
-);
+const init = sqlite3InitModule as (options?: {
+  instantiateWasm: InstantiateWasm;
+}) => Promise<Sqlite3Static>;
+// Without options, SQLite fetches and compiles its own.
+export const sqlite3: Sqlite3Static = shared
+  ? await init({
+      instantiateWasm: (imports, done) => done(new WebAssembly.Instance(shared, imports)),
+    }).catch(() => init())
+  : await init();
 const { capi, wasm } = sqlite3;
 
 // https://github.com/cloudflare/workerd/blob/main/src/workerd/util/sqlite.c++

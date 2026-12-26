@@ -2,7 +2,7 @@
 import { build } from "virtual:tanstack-cloudflare/files";
 import { askDevServer } from "@kasperpeulen/vitest-plugin-rsc/internal/utils";
 import { isAppUrl, sendRequest } from "./app-requests.ts";
-import { elementAnswered, isForgotten } from "./answered-elements.ts";
+import { elementAnswered } from "./answered-elements.ts";
 import { currentContext, tab } from "./browser-context.ts";
 import { answerEvent, type ElementAnswer, streamPath } from "./element-protocol.ts";
 import { registry } from "./registry.ts";
@@ -64,31 +64,39 @@ async function answerServiceWorker(url: string): Promise<void> {
     const { url, headers } = data as { url: string; headers: Record<string, string> };
     // A file, which the Service Worker gets itself.
     if (!isAppUrl(new URL(url))) return port.postMessage(undefined);
-    if (headers["sec-fetch-dest"] !== "style") elementAnswered(url);
-    else if (isForgotten(url)) return port.postMessage({ status: 200, body: null });
+    // Of `forgetElements()`. The Worker's own stylesheets are not here with a dev server either.
+    if (headers["sec-fetch-dest"] === "style") return port.postMessage({ status: 204 });
+    elementAnswered(url);
     const response = await answer(new URL(url), headers);
     const { status, statusText } = response;
-    const body = response.body && (await response.arrayBuffer());
-    port.postMessage(
-      { status, statusText, headers: headersOf(response), body },
-      body ? [body] : [],
-    );
+    // The page can be left while the Worker writes.
+    const body = await response.arrayBuffer().catch(() => undefined);
+    if (!body) return port.postMessage({ status: 500, body });
+    // A 204 or a 304 cannot have one, also not an empty one.
+    const sent = response.body && body;
+    port.postMessage({ status, statusText, headers: headersOf(response), body: sent }, [body]);
   });
   serviceWorker.startMessages();
+  const late = new Promise((resolve) => setTimeout(resolve, controlTimeout, "late"));
   try {
-    await serviceWorker.register(url);
-    const controlled = new Promise<unknown>((resolve) => {
-      if (serviceWorker.controller) return resolve(undefined);
-      serviceWorker.addEventListener("controllerchange", resolve, { once: true });
-    });
-    const answering = Promise.all([controlled, clientId().then(holdLock)]);
-    const late = new Promise((resolve) => setTimeout(resolve, controlTimeout, "late"));
-    if ((await Promise.race([answering, late])) === "late") {
+    if ((await Promise.race([controlled(url), late])) === "late") {
       without("The Service Worker does not get this page. Load it again.");
     }
   } catch (error) {
     without(error);
   }
+}
+
+/** Resolves once the Service Worker at `url` gets the requests of this page, and knows that it answers. */
+async function controlled(url: string): Promise<void> {
+  const { serviceWorker } = navigator;
+  await serviceWorker.register(url);
+  const control = new Promise<unknown>((resolve) => {
+    if (serviceWorker.controller) return resolve(undefined);
+    serviceWorker.addEventListener("controllerchange", resolve, { once: true });
+  });
+  await holdLock(await clientId());
+  await control;
 }
 
 /** What the Service Worker knows this page by. */

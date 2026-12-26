@@ -86,13 +86,21 @@ export function staticBuild(environments: Environments): StaticBuild {
     },
     configResolved(resolved) {
       config = resolved;
-      if (config.command === "build" && !/^(\/|https?:)/.test(config.base)) {
+      if (config.command !== "build") return;
+      if (!config.base.startsWith("/")) {
         throw new Error(
           `vitest-plugin-tanstack-cloudflare: a static build needs a \`base\` that starts with "/", and not ` +
             `${JSON.stringify(config.base)}: a page of the app changes the URL that it would be relative to.`,
         );
       }
       const { build } = config.environments[APP]!;
+      if (build.watch) {
+        throw new Error(
+          "vitest-plugin-tanstack-cloudflare: a static build cannot watch. Build it again instead.",
+        );
+      }
+      // An image is one file of both.
+      build.assetsDir = config.environments[environments.server]!.build.assetsDir;
       // Not merged with an input of the host, which is for every environment.
       const input = Object.fromEntries(
         Object.entries(inputs).map(([name, url]) => [name, idOf(url)]),
