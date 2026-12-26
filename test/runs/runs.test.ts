@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { cp, readFile, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 
 // What only shows in a whole run: more test files in one tab, and what a run
 // says at its end.
@@ -41,15 +41,18 @@ describe("the screenshots of a run", () => {
   beforeEach(() => rm(screenshots, { recursive: true, force: true }));
 
   test("do not depend on what the tab showed before", async () => {
+    const directory = `${screenshots}/sizes.test.ts`;
+    const read = (name: string) => readFile(`${directory}/${name}-mobile.png`, "base64");
+    // In a tab of its own.
+    await run("images", "-u", "-t", "a small image");
+    const alone = await read("a-small-image");
+    // With `-u`, to have the others: one that differs is written again.
     const { code, output } = await run("images", "-u");
     expect(output).toMatch(/Tests +4 passed/);
     expect(code).toBe(0);
-    const directory = `${screenshots}/sizes.test.ts`;
-    const read = (name: string) => readFile(`${directory}/${name}-mobile.png`, "base64");
-    const alone = await read("a-small-image");
     expect(await read("a-wide-image")).not.toBe(alone);
+    expect(await read("a-small-image")).toBe(alone);
     expect(await read("a-wide-image-and-then-a-small-one")).toBe(alone);
-    expect(await read("a-small-image-after-another-test")).toBe(alone);
   });
 
   test("are all compared, or the run fails", async () => {
@@ -63,7 +66,10 @@ describe("the screenshots of a run", () => {
     const part = await run("images", "-t", "then");
     expect(part.output).toContain("2 screenshots compared");
     expect(part.code).toBe(0);
-    await cp(one, `${screenshots}/gone.test.ts/a-small-image-mobile.png`);
+    // Also when no other test file is next to it.
+    const moved = file("images/moved/__screenshots__/gone.test.ts/a-small-image-mobile.png");
+    await cp(one, moved);
+    onTestFinished(() => rm(file("images/moved"), { recursive: true }));
     const gone = await run("images", "-t", "then");
     expect(gone.output).toContain("gone.test.ts/a-small-image-mobile.png");
     expect(gone.output).not.toContain("renamed");

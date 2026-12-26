@@ -115,6 +115,8 @@ test("has a spy on fetch call the original, also for another visitor", async () 
     expect(await (await fetch("https://example.com/")).text()).toBe("closed: https://example.com");
   }
   expect(spy).toHaveBeenCalledTimes(4);
+  // The Worker asks itself for the rest of it.
+  expect(await (await fetch("/api/outer")).text()).toBe("soon");
 });
 
 test("gives a test the browser's own fetch, after one that left a spy", async () => {

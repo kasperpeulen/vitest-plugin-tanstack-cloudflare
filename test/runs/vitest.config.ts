@@ -35,7 +35,7 @@ export default defineConfig({
   ],
   test: {
     dir: file(directory),
-    include: ["*.test.ts"],
+    include: ["**/*.test.ts"],
     setupFiles: directory === "clock" ? [file("clock/setup.ts")] : [],
     isolate: false,
     maxWorkers: 1,

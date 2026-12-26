@@ -141,7 +141,7 @@ One pixel that differs fails the test, and that works because every machine rend
 - A capture waits for fonts, images and the page's own reaction to its size, and for nothing else. So end a test with an assertion on what the page shows, and not on its URL.
 - A font with `font-display: optional` gets `swap`: otherwise it only shows if it is there within 100 ms.
 
-At its end a run says how many screenshots it compared. It fails when a test file passed and has a screenshot next to it that no test compared, or when the test file of a screenshot is gone. So a green run has looked at all of them, and a renamed test leaves none behind: delete those yourself. A test file with a test that was skipped, as with `-t`, is not checked for this.
+At its end a run says how many screenshots it compared. It fails when all tests of a file passed and one of its screenshots was not compared, or when the test file of a screenshot is gone. So a green run has looked at all of them, and a renamed test leaves none behind: delete those yourself. A test file with a test that was skipped, as with `-t`, is not checked for this.
 
 Chromium can make a small image from a larger one that it still has, a few shades off. So every `<img>` loads its bitmap anew, and what the tab showed before does not matter. For a background of the CSS it still does: when tests show the same bitmap in two sizes that way, use a file for each size.
 
@@ -217,9 +217,10 @@ A big app takes seconds to load the first time in a tab: 2 to 3 for this one. Af
 ## Limits
 
 - **With fake timers, move the clock yourself.** The `page` of this package waits on the real one, where that of `vitest/browser` moves the fake one along.
-- **A spy on `fetch` is for one test.** Set it in the test or a `beforeEach`: every test starts with a `fetch` of its own. A module that imports `vitest` has the `fetch`, `Request` and `Response` of the browser, as a test file does. Any other module that a test imports has those of the Worker.
+- **A spy on `fetch` is for one test.** It sees what the page asks for, and what the Worker asks of other sites, but not what the Worker asks of itself. Set it in the test or a `beforeEach`: every test starts with a `fetch` of its own. A module that imports `vitest` has the `fetch`, `Request` and `Response` of the browser, as a test file does. Any other module that a test imports has those of the Worker.
 - **Requests take turns.** A tab cannot follow `AsyncLocalStorage` through requests at once. So a request that waits for another one of the page waits forever, a response that stays open holds up the next one for 5 seconds, and `test.concurrent` does not work.
 - **The Worker gets what `fetch`, `WebSocket`, links, forms and elements like `<img>` ask for.** `XMLHttpRequest`, `EventSource`, `sendBeacon()`, an `<iframe>`, a script or stylesheet at a URL of the Worker, and everything a Web Worker asks for get to Vite's dev server.
+- **What a Web Worker imports is compiled as code of the Worker**: `import.meta.env.SSR` is `true` there, and `typeof location` is `"undefined"`. The file that it starts with is not.
 - **A `fetch` of the Worker to another site is the tab's**, so CORS counts. Mock such a service, with [MSW](https://mswjs.io) or a spy on `fetch`.
 - **What a module of the Worker keeps in a variable stays** for the next test, as in an isolate of Cloudflare.
 - **The page shows once the server has written all of its HTML**, so a test does not see it stream in.

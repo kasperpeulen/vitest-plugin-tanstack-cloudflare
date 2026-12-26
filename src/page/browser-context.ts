@@ -138,12 +138,15 @@ export function closeContext(): void {
 
 // The server's `fetch`. A request to the app itself is one the server makes
 // while it handles another: it has no cookies of the browser, and does not
-// wait in its queue. A test that replaces the global `fetch` means this one.
+// wait in its queue: a spy on `fetch` that passes it on would have it wait for
+// the request that makes it. For other sites, a test that replaces the global
+// `fetch` means this one.
 registry.serverFetch = async (input, init) => {
+  const url = input instanceof Request ? input.url : new URL(input, window.location.href).href;
+  if (isAppUrl(new URL(url))) return handleByWorker(new registry.Request(input, init), true);
   if (globalThis.fetch !== contextFetch && globalThis.fetch !== pageFetchAtStart) {
     return globalThis.fetch(input, init);
   }
-  const request = new registry.Request(input, init);
-  return isAppUrl(new URL(request.url)) ? handleByWorker(request, true) : nativeFetch(request);
+  return nativeFetch(new registry.Request(input, init));
 };
 const pageFetchAtStart = globalThis.fetch;

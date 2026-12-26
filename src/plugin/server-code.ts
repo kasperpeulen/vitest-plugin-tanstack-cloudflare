@@ -80,7 +80,7 @@ export function serverEnv(environments: Environments): Plugin {
     transform: {
       filter: { code: "import.meta.env.SSR" },
       handler(code, id) {
-        if (isTestFile(fileOf(id)) || importsVitest.test(code)) return;
+        if (webWorker.test(id) || isTestFile(fileOf(id)) || importsVitest.test(code)) return;
         return { code: code.replaceAll("import.meta.env.SSR", "true"), map: null };
       },
     },
