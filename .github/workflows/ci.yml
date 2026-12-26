@@ -75,7 +75,10 @@ jobs:
       - run: git lfs pull && git lfs prune --verify-remote
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with: { cache: true, require-lockfile: true }
-      - run: pnpm --filter notes test:screenshots
+      # Rendering waits more than it computes, so a tab per core and not half.
+      - run: pnpm --filter notes test:screenshots --maxWorkers=100%
+        env:
+          TANSTACK_CLOUDFLARE_MODE: fast # The job above has all of fidelity mode.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -83,3 +86,17 @@ jobs:
           path: examples/notes/.vitest/attachments/
           include-hidden-files: true
           if-no-files-found: ignore
+
+  # The package of each commit that passes: `pnpm add -D https://pkg.pr.new/…@<commit>`.
+  # Needs https://github.com/apps/pkg-pr-new on the repository.
+  package:
+    name: The package, on pkg.pr.new
+    needs: [check, test, conformance, screenshots]
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with: { cache: true, require-lockfile: true }
+      # pnpm runs the build, and takes the `exports` of `publishConfig`.
+      - run: pnpm exec pkg-pr-new publish --pnpm --no-template --commentWithSha

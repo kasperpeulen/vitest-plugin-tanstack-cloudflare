@@ -117,7 +117,10 @@ One pixel that differs fails the test, and that works because every machine rend
 
 - Chromium runs in Playwright's `linux/amd64` image, pinned by its digest. The first run starts the container, and it stays up for the next. You need Docker, Playwright 1.66 like the image, and on a Mac [host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop) on.
 - Flags of Chromium turn off what depends on the CPU or on the frame before.
-- A capture waits for fonts, images and the page's own reaction to its size, and for nothing else.
+- A capture waits for fonts, images and the page's own reaction to its size, and for nothing else. So end a test with an assertion on what the page shows, and not on its URL.
+- A font with `font-display: optional` gets `swap`: otherwise it only shows if it is there within 100 ms.
+
+The page is at `http://127.0.0.1` then, not at `localhost`. A Worker that checks its host has to allow both.
 
 Keep the references in [Git LFS](https://git-lfs.com), with this in `.gitattributes`:
 

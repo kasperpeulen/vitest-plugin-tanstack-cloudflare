@@ -1,26 +1,11 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { playwright } from "@vitest/browser-playwright";
 import type { Plugin } from "vite";
 import type {} from "vitest/config";
-import { endpoint } from "./browser.ts";
+import { screenshotProvider } from "./provider.ts";
 
 const extension = import.meta.url.endsWith(".ts") ? "ts" : "js";
 const local = (file: string) => fileURLToPath(new URL(`./${file}.${extension}`, import.meta.url));
-
-// The same page has to give the same bytes on every machine. The container
-// has the same Chromium and fonts everywhere, and the CPU is left.
-const args = [
-  // Skia picks its code by what the CPU can do, which rounds differently.
-  "--disable-skia-runtime-opts",
-  // Rasters a tile whole, not the part that changed, which anti-aliases ±1.
-  "--disable-partial-raster",
-  "--disable-gpu",
-  "--disable-lcd-text",
-  "--font-render-hinting=none",
-  "--force-color-profile=srgb",
-  "--force-device-scale-factor=1",
-];
 
 /**
  * Compares the page that a test leaves open with its screenshots, on a phone
@@ -31,18 +16,17 @@ const args = [
 export function screenshots(): Plugin {
   return {
     name: "tanstack-cloudflare:screenshots",
-    config: () => ({
+    config: ({ cacheDir = "node_modules/.vite" }) => ({
+      // Vite makes its cache anew for another list of plugins, also while the
+      // tests without screenshots run from it.
+      cacheDir: `${cacheDir}-screenshots`,
       test: {
         globalSetup: [local("browser")],
         setupFiles: [local("setup")],
         // The browser in the container opens the servers of Vitest here.
         api: { host: "127.0.0.1" },
         browser: {
-          provider: playwright({
-            connectOptions: { wsEndpoint: endpoint },
-            contextOptions: { reducedMotion: "reduce" },
-            launchOptions: { args },
-          }),
+          provider: screenshotProvider(),
           viewport: { width: 390, height: 844 },
           screenshotFailures: false,
           commands: {
@@ -69,5 +53,14 @@ export function screenshots(): Plugin {
         },
       },
     }),
+    // With `optional` a font only shows if it is there within 100 ms. The
+    // capture waits for the others.
+    transform: {
+      filter: { id: /\.(css|less|sass|scss|styl|stylus|pcss|postcss)($|\?)/, code: "font-display" },
+      handler: (code) => ({
+        code: code.replace(/(font-display:\s*)optional/g, "$1swap"),
+        map: null,
+      }),
+    },
   };
 }
