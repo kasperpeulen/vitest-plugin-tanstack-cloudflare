@@ -37,8 +37,6 @@ export function screenshots(): Plugin {
               comparatorName: "pixelmatch",
               // One pixel that differs, anti-aliased or not, fails.
               comparatorOptions: { threshold: 0, includeAA: true, allowedMismatchedPixels: 0 },
-              // src/vrt/setup.ts does it once, and Playwright would in every capture.
-              screenshotOptions: { animations: "allow", caret: "initial" },
               // Without the platform and browser, which are always the same.
               resolveScreenshotPath: (of) =>
                 path.join(
