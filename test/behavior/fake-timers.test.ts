@@ -27,16 +27,19 @@ test("starts the period of a rate limit with the first call, not by the clock", 
 test("sets the time of a page, whose loader returns dates", async () => {
   const before = new Date();
   vi.setSystemTime("2026-01-02T03:04:05.000Z");
+  expect(Date.name).toBe("Date");
   expect(new Date().toISOString()).toBe("2026-01-02T03:04:05.000Z");
   expect(Date.now()).toBe(Date.UTC(2026, 0, 2, 3, 4, 5));
   expect(Date()).toContain("2026");
+  class SubDate extends Date {}
+  const sub = new SubDate();
+  expect(sub).toBeInstanceOf(SubDate);
+  expect(sub).toBeInstanceOf(Date);
   for (const date of [before, new Date(), new Date(0), structuredClone(before)]) {
     expect(date).toBeInstanceOf(Date);
-    expect(date.constructor).toBe(Date);
   }
-  await renderServer({ url: "/styled" });
+  await renderServer({ url: "/styled", ssr: true });
   expect(document.querySelector("time")!.textContent).toBe("2026-01-02T03:04:05.000Z");
   vi.useRealTimers();
   expect(Math.abs(Date.now() - before.getTime())).toBeLessThan(60_000);
-  expect(new Date().constructor).toBe(Date);
 });

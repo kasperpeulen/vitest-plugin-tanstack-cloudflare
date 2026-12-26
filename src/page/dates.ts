@@ -1,20 +1,31 @@
 // Vitest's fake `Date` is a class of its own, behind a proxy. So for no date
 // `date.constructor === Date`, which is how the serializer of TanStack Start
-// finds one: a loader that returns a date fails as soon as a test sets the
-// time. This gives the fake one the prototype of the real one, so that every
-// date is a `Date`: of the test, of the app, and from before the time was set.
+// (`seroval`) finds one: a loader that returns a date fails as soon as a test
+// sets the time. This gives the fake one the prototype of the real one, so that
+// every date is a `Date`: of the test, of the app, and from before the time was
+// set. Temporary until `lxsmnsyc/seroval` checks `instanceof Date`.
 
 const RealDate = globalThis.Date;
 
+function isFakeDate(value: unknown): value is DateConstructor {
+  return typeof value === "function" && (value as { isFake?: boolean }).isFake === true;
+}
+
 function fakeDate(Fake: DateConstructor): DateConstructor {
-  function FakeDate(...args: []) {
+  function Date(...args: []) {
     if (!new.target) return Fake();
     const given = args.length ? args : [Fake.now()];
     return Reflect.construct(RealDate, given, new.target) as Date;
   }
-  FakeDate.prototype = RealDate.prototype;
+  Date.prototype = RealDate.prototype;
   // `now()`, `UTC()`, and what else the fake one has.
-  return Object.setPrototypeOf(FakeDate, Fake) as DateConstructor;
+  Object.setPrototypeOf(Date, Fake);
+  // Keep `instanceof` working for `class Sub extends Date`.
+  Object.defineProperty(Date, Symbol.hasInstance, {
+    value: Function.prototype[Symbol.hasInstance],
+    configurable: true,
+  });
+  return Date as unknown as DateConstructor;
 }
 
 let current = RealDate;
@@ -25,9 +36,10 @@ export function keepDates(): void {
     configurable: true,
     get: () => current,
     set(value: DateConstructor) {
-      current = value === RealDate ? RealDate : fakeDate(value);
+      const fake = isFakeDate(value);
+      current = fake ? fakeDate(value) : value;
       Object.defineProperty(RealDate.prototype, "constructor", {
-        value: current,
+        value: fake ? current : RealDate,
         configurable: true,
         writable: true,
       });
