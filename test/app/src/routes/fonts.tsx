@@ -23,7 +23,7 @@ export const Route = createFileRoute("/fonts")({
     font: String(font ?? "Linked"),
     weight: Number(weight ?? 400),
     ...(media !== undefined && { media: String(media) }),
-    ...(disabled !== undefined && { disabled: true }),
+    ...(disabled !== undefined && { disabled: disabled === true }),
   }),
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => deps,

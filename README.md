@@ -115,7 +115,7 @@ From `vitest-plugin-tanstack-cloudflare/test`:
 | Server functions, loaders, API routes, cookies     | ✓                       | ✓                         |
 | The Worker answers the request for the page itself | ✓                       | with `ssr: true`          |
 | HTML of the server, and its hydration              | ✓                       | with `ssr: true`          |
-| Modules of the app's browser code                  | fresh for every page    | shared within a test file |
+| Modules of the app's browser code, and its CSS     | fresh for every page    | shared within a test file |
 
 Set it with `mode`, or with the environment variable `TANSTACK_CLOUDFLARE_MODE`, which wins. So a project can have `mode: "fast"` in its config for while you work, and run `TANSTACK_CLOUDFLARE_MODE=fidelity vitest run` in CI. Only there you see a hydration error, or a redirect that your Worker makes before the router starts. In both modes React and your app are production builds.
 
@@ -128,7 +128,7 @@ Set it with `mode`, or with the environment variable `TANSTACK_CLOUDFLARE_MODE`,
 
 `vitest --changed` and `vitest related` run every test file of the project when something of the app changed: a file in `src/` or `public/`, a migration, or a module elsewhere that the app imports. A tab loads the whole app, and a test can go to any page. Of a change of a test, or of what only tests import, they run the test files that import it.
 
-They miss what is not a file of the app, or not anymore: content outside of `src/` that a plugin of Vite reads, a new version of a package in the lockfile, or a file that is gone when no other file changed with it. Have CI run all tests.
+They miss what is not a file of the app, or not anymore: what is outside of `src/` and only a Web Worker, a stylesheet or a plugin of Vite reads, a new version of a package in the lockfile, or a file that is gone when no other file changed with it. Have CI run all tests.
 
 ## Screenshots
 

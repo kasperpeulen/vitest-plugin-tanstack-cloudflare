@@ -17,10 +17,13 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   await registry.loadFonts?.();
 }
 
-type LinkOfRoute = Partial<
-  Record<"rel" | "href" | "media" | "precedence", string> &
-    Record<"disabled" | "onLoad" | "onError", unknown>
->;
+type LinkOfRoute = {
+  rel?: string;
+  href?: string;
+  media?: string;
+  precedence?: string;
+  disabled?: boolean;
+};
 
 const stylesheets = () => document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]');
 
@@ -34,9 +37,8 @@ async function loadStylesheets({ state }: AnyRouter): Promise<void> {
   const known = new Set(stylesheets());
   const loading: Promise<unknown>[] = [];
   for (const link of state.matches.flatMap(({ links }) => (links ?? []) as LinkOfRoute[])) {
-    const { rel, href, media, precedence = "default", disabled, onLoad, onError } = link ?? {};
-    // With one of these React leaves a stylesheet to the app.
-    if (rel !== "stylesheet" || !href || (disabled ?? onLoad ?? onError) != null) continue;
+    const { rel, href, media, precedence = "default", disabled } = link ?? {};
+    if (rel !== "stylesheet" || !href || disabled) continue;
     preinit(href, { ...link, as: "style", precedence });
     const added = Array.from(stylesheets()).find((element) => !known.has(element));
     if (!added) continue;

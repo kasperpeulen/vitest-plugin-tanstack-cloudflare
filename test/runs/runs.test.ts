@@ -56,7 +56,7 @@ test.each(["fast", "fidelity"] as const)(
   async (mode) => {
     onTestFinished(() => rm(file("fonts/__screenshots__"), { recursive: true, force: true }));
     const { code, output } = await runIn(mode, "fonts", "-u");
-    expect(output).toMatch(/Tests +8 passed/);
+    expect(output).toMatch(/Tests +9 passed/);
     expect(code).toBe(0);
   },
 );
