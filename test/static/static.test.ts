@@ -50,7 +50,8 @@ describe.each(["production", "host"])("built in mode %s", (mode) => {
           page.on("console", (message) => {
             if (message.type() === "log") return;
             // Advice of WebKit for a page that is open for some seconds, as on a slow computer.
-            if (message.text().includes("was preloaded using link preload but not used")) return;
+            const unused = message.text().includes("was preloaded using link preload but not used");
+            if (name === "webkit" && message.type() === "warning" && unused) return;
             errors.push(`${message.text()} ${message.location().url}`);
           });
           const query = new URLSearchParams({ url, width: String(width) });

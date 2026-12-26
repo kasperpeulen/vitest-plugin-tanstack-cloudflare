@@ -52,9 +52,10 @@ async function answers(): Promise<boolean> {
 }
 
 export async function setup(): Promise<void> {
+  // Also for a container that is up, as this project may not have started it.
+  const core = playwrightCore();
   const current = state();
   if (current !== `${image} true`) {
-    const core = playwrightCore();
     if (current !== undefined) docker("rm", "--force", container);
     // The page opens the servers of Vitest on 127.0.0.1, so on the network of
     // the host. The rest as Playwright's docs run its image.
