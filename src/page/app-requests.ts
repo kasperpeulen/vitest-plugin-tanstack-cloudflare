@@ -1,5 +1,5 @@
 /// <reference path="./virtual.d.ts" />
-import { publicFiles, sources } from "virtual:tanstack-cloudflare/files";
+import { build, publicFiles, sources } from "virtual:tanstack-cloudflare/files";
 import { isOfDevServer } from "./element-protocol.ts";
 import { PageStore } from "./page-store.ts";
 import { registry } from "./registry.ts";
@@ -12,12 +12,15 @@ import { handleByWorker } from "./server.ts";
 export const nativeFetch: typeof fetch = globalThis.fetch.bind(globalThis);
 
 /**
- * Whether the app's Worker answers `url`, and not another origin, or the dev
- * server, which has the app's origin too.
+ * Whether the app's Worker answers `url`, and not another origin, or what the
+ * app's origin has too: the dev server, or the files of a static build.
  */
 export function isAppUrl(url: URL): boolean {
   if (url.host !== window.location.host || !/^(http|ws)s?:$/.test(url.protocol)) return false;
-  return !isOfDevServer(url.pathname, sources) && !publicFiles.includes(decodeURI(url.pathname));
+  const isFile = build
+    ? url.pathname.startsWith(build.assets)
+    : isOfDevServer(url.pathname, sources);
+  return !isFile && !publicFiles.includes(decodeURI(url.pathname));
 }
 
 // A page of another origin is not the app's: a browser would leave the app for

@@ -1,5 +1,6 @@
 // The URLs that the Worker answered for elements like an `<img>`.
 const answered = new Set<string>();
+const forgotten = new Set<string>();
 
 export const elementAnswered = (url: string): unknown => answered.add(url);
 
@@ -29,6 +30,9 @@ export async function imagesLoaded(): Promise<void> {
   ]);
 }
 
+/** Whether a request for a stylesheet can be one of `forgetElements()`, which needs no answer. */
+export const isForgotten = (url: string): boolean => forgotten.has(url);
+
 /**
  * Has the next page ask again for what the Worker answered. Chromium shows an
  * image again that this document has had, also one with `no-store`, until the
@@ -41,6 +45,7 @@ export function forgetElements(): void {
     link.href = url;
     document.head.append(link);
     link.remove();
+    forgotten.add(link.href);
   }
   answered.clear();
 }

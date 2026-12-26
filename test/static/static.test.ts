@@ -1,0 +1,176 @@
+import { fileURLToPath } from "node:url";
+import { chromium, webkit, type Browser, type Page } from "playwright";
+import { createBuilder, preview, type PreviewServer } from "vite";
+import { afterAll, beforeAll, describe, expect, test as base } from "vitest";
+
+// A page that runs the app, built to files and served as files: by Vite's own
+// build, and by a host that builds its pages itself, as Turbobook does.
+
+declare global {
+  var story: {
+    /** The HTML of the server. */
+    opened: Promise<string>;
+    /** Opens another one in the same document. */
+    open(url: string, width: string): Promise<string>;
+    handleRequest(url: string, init?: RequestInit): Promise<Response>;
+  };
+}
+
+const configFile = fileURLToPath(new URL("vite.config.ts", import.meta.url));
+/** A server of Playwright for a system that has no WebKit: `playwright run-server`. */
+const server = process.env.WEBKIT_SERVER;
+const browsers = {
+  chromium: () => chromium.launch(),
+  webkit: () => (server ? webkit.connect(server) : webkit.launch()),
+};
+
+describe.each(["production", "host"])("built in mode %s", (mode) => {
+  let files: PreviewServer;
+  beforeAll(async () => {
+    const builder = await createBuilder({ configFile, mode, logLevel: "error" });
+    await builder.buildApp();
+    const { root, build } = builder.config;
+    // No page for a path without a file, as `mpa`: only the app has those.
+    files = await preview({
+      configFile: false,
+      root,
+      build: { outDir: build.outDir },
+      appType: "mpa",
+      logLevel: "error",
+      preview: { port: 0 },
+    });
+  });
+  afterAll(() => files.close());
+
+  describe.each(["chromium", "webkit"] as const)("in %s", { concurrent: true }, (name) => {
+    let browser: Browser;
+    beforeAll(async () => void (browser = await browsers[name]()));
+    afterAll(() => browser.close());
+
+    const test = base.extend<{
+      open: (url: string, width?: number, opener?: Page) => Promise<Page>;
+    }>({
+      /** Opens the story, and fails the test for an error in it. */
+      open: async ({}, use) => {
+        const pages: Page[] = [];
+        const errors: string[] = [];
+        await use(async (url, width = 20, opener) => {
+          const context = opener?.context() ?? (await browser.newContext());
+          const page = await context.newPage();
+          pages.push(page);
+          page.on("pageerror", (error) => errors.push(String(error)));
+          page.on("console", (message) => {
+            if (message.type() !== "log")
+              errors.push(`${message.text()} ${message.location().url}`);
+          });
+          const { port } = files.httpServer.address() as { port: number };
+          const query = new URLSearchParams({ url, width: String(width) });
+          await page.goto(`http://localhost:${port}/story.html?${query}`);
+          await page.waitForFunction(() => globalThis.story?.opened);
+          return page;
+        });
+        for (const page of pages) await page.context().close();
+        expect(errors).toEqual([]);
+      },
+    });
+    const widthOf = (page: Page, alt: string) =>
+      page.getByAltText(alt).evaluate((image: HTMLImageElement) => image.naturalWidth);
+
+    test("shows a page of the server, which the browser hydrates", async ({ open, expect }) => {
+      const page = await open("/people");
+      const html = await page.evaluate(() => story.opened);
+      expect(html).toContain("<li>Ada</li>");
+      await page.getByLabel("Name").fill("Grace");
+      await page.getByRole("button", { name: "Add" }).click();
+      await page.getByText("Grace").waitFor();
+      expect(new URL(page.url()).pathname).toBe("/people");
+      expect(await page.evaluate(() => document.cookie)).toBe("added=Grace");
+      const names = await page.evaluate(async () => {
+        const response = await story.handleRequest("/api/headers");
+        return (await response.json()) as { cookie: string };
+      });
+      expect(names.cookie).toBe("added=Grace");
+    });
+
+    test("goes to another page with the router, and with a page load", async ({ open }) => {
+      const page = await open("/");
+      await page.getByRole("link", { name: "People" }).click();
+      await page.getByRole("heading", { name: "People" }).waitFor();
+      await page.evaluate(() => location.assign("/form"));
+      await page.getByRole("link", { name: "Hard link" }).click();
+      await page.getByRole("heading", { name: "Styled" }).waitFor();
+    });
+
+    test("has the CSS of the app's entries, and of the page", async ({ open, expect }) => {
+      const page = await open("/");
+      const rootCss = () =>
+        page.evaluate(() =>
+          getComputedStyle(document.documentElement).getPropertyValue("--root-css"),
+        );
+      await page.getByRole("link", { name: "Styled" }).click();
+      const box = page.getByTestId("box");
+      await box.waitFor();
+      expect(await rootCss()).toBe("loaded");
+      expect(await box.evaluate((it) => getComputedStyle(it).width)).toBe("123px");
+    });
+
+    test("has the Worker answer an <img>, and not a file of the build", async ({
+      open,
+      expect,
+    }) => {
+      const page = await open("/people", 33);
+      await expect.poll(() => widthOf(page, "A photo in R2")).toBe(33);
+      await expect.poll(() => widthOf(page, "Logo")).toBe(44);
+      const dot = await page.evaluate(async () => {
+        const image = document.body.appendChild(new Image());
+        image.src = "/dot.svg";
+        await image.decode();
+        return image.naturalWidth;
+      });
+      expect(dot).toBeGreaterThan(0);
+    });
+
+    test("asks the page that has the <img>, also with two at once", async ({ open, expect }) => {
+      const first = await open("/people", 50);
+      const second = await open("/people", 60, first);
+      await expect.poll(() => widthOf(second, "A photo in R2")).toBe(60);
+      await expect.poll(() => widthOf(first, "A photo in R2")).toBe(50);
+    });
+
+    test("asks again for the next story in the same document", async ({ open, expect }) => {
+      const page = await open("/people", 50);
+      await expect.poll(() => widthOf(page, "A photo in R2")).toBe(50);
+      for (const width of ["60", "70"]) {
+        await page.evaluate((width) => story.open("/people", width), width);
+        await expect.poll(() => widthOf(page, "A photo in R2")).toBe(Number(width));
+      }
+    });
+
+    test("answers a player that asks for a part of a file", async ({ open, expect }) => {
+      const page = await open("/");
+      const { duration, range, status } = await page.evaluate(async () => {
+        await story.opened;
+        let range = "";
+        navigator.serviceWorker.addEventListener("message", ({ data }) => {
+          range ||= (data as { headers: { range: string } }).headers.range;
+        });
+        const audio = document.body.appendChild(document.createElement("audio"));
+        const loaded = new Promise((resolve, reject) => {
+          audio.onloadedmetadata = resolve;
+          audio.onerror = () => reject(new Error(audio.error!.message));
+        });
+        audio.preload = "auto";
+        audio.src = "/media/silence.wav";
+        await loaded;
+        const headers = range ? { range } : undefined;
+        const { status } = await story.handleRequest(audio.src, { headers });
+        return { duration: audio.duration, range, status };
+      });
+      expect(duration).toBe(1);
+      // Safari does too, but not the WebKit that Playwright has on Linux.
+      if (name !== "chromium") return;
+      expect(range).toMatch(/^bytes=0-/);
+      expect(status).toBe(206);
+    });
+  });
+});

@@ -9,6 +9,6 @@ export default defineConfig({
   format: "esm",
   platform: "neutral",
   fixedExtension: false,
-  copy: [{ from: "src/page/tester.html", to: "dist/page" }],
+  copy: [{ from: "src/page/{tester.html,service-worker.js}", to: "dist/page" }],
   deps: { neverBundle: [/^[^./]/] },
 });

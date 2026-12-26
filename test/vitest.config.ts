@@ -7,7 +7,14 @@ import { defineConfig } from "vitest/config";
 const file = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 const migrations = file("app/migrations");
 
-const tab = (mode: "fidelity" | "fast", include: string[]) => ({
+/** A server of Playwright for a system that has no WebKit: `playwright run-server`. */
+const wsEndpoint = process.env.WEBKIT_SERVER;
+
+const tab = (
+  mode: "fidelity" | "fast",
+  include: string[],
+  browser: "chromium" | "webkit" = "chromium",
+) => ({
   root: file("app"),
   plugins: [
     tanstackCloudflare({
@@ -23,7 +30,7 @@ const tab = (mode: "fidelity" | "fast", include: string[]) => ({
   ],
   resolve: { alias: { "cloudflare:test": "vitest-plugin-tanstack-cloudflare/test" } },
   test: {
-    name: mode,
+    name: browser === "webkit" ? browser : mode,
     dir: file("."),
     include,
     isolate: false,
@@ -31,8 +38,10 @@ const tab = (mode: "fidelity" | "fast", include: string[]) => ({
       enabled: true,
       headless: true,
       screenshotFailures: false,
-      provider: playwright(),
-      instances: [{ browser: "chromium" as const, name: `${mode} ` }],
+      provider: playwright(
+        browser === "webkit" && wsEndpoint ? { connectOptions: { wsEndpoint } } : {},
+      ),
+      instances: [{ browser, name: `${browser === "webkit" ? browser : mode} ` }],
     },
   },
 });
@@ -45,6 +54,11 @@ export default defineConfig({
       // The same tests of the bindings in the tab and in workerd.
       tab("fidelity", ["conformance/*.test.ts", "behavior/*.test.ts"]),
       tab("fast", ["behavior/*.test.ts"]),
+      tab("fidelity", ["conformance/*.test.ts", "behavior/*.test.ts"], "webkit"),
+      {
+        root: file("."),
+        test: { name: "static", include: ["static/*.test.ts"], testTimeout: 15_000 },
+      },
       {
         root: file("."),
         plugins: [

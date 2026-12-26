@@ -12,6 +12,8 @@ declare module "virtual:tanstack-cloudflare/files" {
   export const publicFiles: string[];
   /** The directory of the app's sources, from the root. */
   export const sources: string;
+  /** Of a static build: the directory of its files, the CSS of the app's entries, and its Service Worker. */
+  export const build: { assets: string; styles: string[]; serviceWorker: string } | undefined;
 }
 
 declare module "virtual:tanstack-cloudflare/main" {

@@ -1,44 +1,123 @@
+/// <reference path="./virtual.d.ts" />
+import { build } from "virtual:tanstack-cloudflare/files";
 import { askDevServer } from "@kasperpeulen/vitest-plugin-rsc/internal/utils";
 import { isAppUrl, sendRequest } from "./app-requests.ts";
-import { elementAnswered } from "./answered-elements.ts";
+import { elementAnswered, isForgotten } from "./answered-elements.ts";
 import { currentContext, tab } from "./browser-context.ts";
 import { answerEvent, type ElementAnswer, streamPath } from "./element-protocol.ts";
 import { registry } from "./registry.ts";
 
 // The app's Worker answers the requests that no `fetch` makes, like those of an
-// `<img>`, which the dev server passes on: see src/plugin/element-requests.ts.
+// `<img>`, which the dev server passes on: see src/plugin/element-requests.ts. In a
+// static build a Service Worker does: see service-worker.js.
 
 type ElementRequest = { id: string; context: string; url: string; headers: Record<string, string> };
 
-/** Once per tab. */
-export function answerElements(): void {
+/** Once per tab. Resolves when the first page can ask. */
+export async function answerElements(): Promise<void> {
+  if (build) await answerServiceWorker(build.serviceWorker);
+  else answerDevServer();
+}
+
+function answerDevServer(): void {
   const stream = new EventSource(`${streamPath}?tab=${tab}`);
   stream.onmessage = async ({ data }: MessageEvent<string>) => {
     const { id, context, url, headers } = JSON.parse(data) as ElementRequest;
     elementAnswered(url);
     const response = await answer(new URL(url, window.location.origin), headers, context);
-    const sent = Object.fromEntries(response.headers);
-    // The cookies are in the store of the page by now, not for the browser's
-    // own. The body comes as it is: its length is of what goes over this connection.
-    for (const name of ["set-cookie", "content-encoding", "content-length", "transfer-encoding"]) {
-      delete sent[name];
-    }
-    const body = new Uint8Array(await response.arrayBuffer()).toBase64();
-    const { status } = response;
     await askDevServer(answerEvent, {
       tab,
       of: id,
-      status,
-      headers: sent,
-      body,
+      status: response.status,
+      headers: headersOf(response),
+      body: new Uint8Array(await response.arrayBuffer()).toBase64(),
     } satisfies ElementAnswer);
   };
 }
 
-async function answer(url: URL, headers: Record<string, string>, id: string): Promise<Response> {
+function headersOf({ headers }: Response): Record<string, string> {
+  const sent = Object.fromEntries(headers);
+  // The cookies are in the store of the page by now, not for the browser's
+  // own. The body comes as it is: its length is of what goes over this connection.
+  for (const name of ["set-cookie", "content-encoding", "content-length", "transfer-encoding"]) {
+    delete sent[name];
+  }
+  return sent;
+}
+
+const { setTimeout } = globalThis;
+/** How long the first page waits for the Service Worker: a browser can keep it from a page, after a hard reload. */
+const controlTimeout = 5000;
+
+async function answerServiceWorker(url: string): Promise<void> {
+  const { serviceWorker } = navigator;
+  const without = (why: unknown) =>
+    console.warn(
+      `vitest-plugin-tanstack-cloudflare: images and other elements do not reach the app's Worker. ${String(why)}`,
+    );
+  // Only at `https:` and `localhost`, and not in every private window.
+  if (!serviceWorker) return without("This page has no Service Workers.");
+  serviceWorker.addEventListener("message", async ({ data, ports }) => {
+    const [port] = ports;
+    // Of a Service Worker of the host.
+    if (!port || typeof data?.url !== "string") return;
+    const { url, headers } = data as { url: string; headers: Record<string, string> };
+    // A file, which the Service Worker gets itself.
+    if (!isAppUrl(new URL(url))) return port.postMessage(undefined);
+    if (headers["sec-fetch-dest"] !== "style") elementAnswered(url);
+    else if (isForgotten(url)) return port.postMessage({ status: 200, body: null });
+    const response = await answer(new URL(url), headers);
+    const { status, statusText } = response;
+    const body = response.body && (await response.arrayBuffer());
+    port.postMessage(
+      { status, statusText, headers: headersOf(response), body },
+      body ? [body] : [],
+    );
+  });
+  serviceWorker.startMessages();
+  try {
+    await serviceWorker.register(url);
+    const controlled = new Promise<unknown>((resolve) => {
+      if (serviceWorker.controller) return resolve(undefined);
+      serviceWorker.addEventListener("controllerchange", resolve, { once: true });
+    });
+    const answering = Promise.all([controlled, clientId().then(holdLock)]);
+    const late = new Promise((resolve) => setTimeout(resolve, controlTimeout, "late"));
+    if ((await Promise.race([answering, late])) === "late") {
+      without("The Service Worker does not get this page. Load it again.");
+    }
+  } catch (error) {
+    without(error);
+  }
+}
+
+/** What the Service Worker knows this page by. */
+async function clientId(): Promise<string> {
+  const { active } = await navigator.serviceWorker.ready;
+  const { port1, port2 } = new MessageChannel();
+  return new Promise((resolve) => {
+    port1.onmessage = ({ data }) => {
+      port1.close();
+      resolve(data as string);
+    };
+    active!.postMessage(undefined, [port2]);
+  });
+}
+
+/** By this the Service Worker knows that the page answers, for as long as it is there. */
+function holdLock(id: string): Promise<void> {
+  return new Promise((held) => {
+    void navigator.locks.request(`tanstack-cloudflare:${id}`, () => {
+      held();
+      return new Promise(() => {});
+    });
+  });
+}
+
+async function answer(url: URL, headers: Record<string, string>, id?: string): Promise<Response> {
   const context = currentContext();
   // Of a test before this one, whose elements asked late.
-  if (context?.id !== id) return new Response(null, { status: 404 });
+  if (!context || (id && context.id !== id)) return new Response(null, { status: 404 });
   if (!isAppUrl(url)) return new Response(null, { status: 404 });
   try {
     return await sendRequest(new registry.Request(url, { headers }), { from: context.store });

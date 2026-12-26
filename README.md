@@ -79,17 +79,18 @@ Run it as `NODE_COMPILE_CACHE=node_modules/.cache/node vitest`: Node.js then kee
 
 ### Options
 
-| Option           | What it is                                                                        |
-| ---------------- | --------------------------------------------------------------------------------- |
-| `main`           | The module of your Worker. Default: TanStack Start's own, or your `src/server.ts` |
-| `d1`             | Databases, with the directory of their migrations, of drizzle-kit or wrangler     |
-| `r2`             | Names of buckets                                                                  |
-| `rateLimits`     | `{ LIMIT: { limit: 10, period: 60 } }`                                            |
-| `durableObjects` | The class that `main` exports, by the name of its binding: `{ ROOM: "Room" }`     |
-| `workflows`      | The same for workflows                                                            |
-| `vars`           | Variables and secrets                                                             |
-| `start`          | The options of `tanstackStart()`                                                  |
-| `mode`           | [`"fidelity"` or `"fast"`](#two-modes)                                            |
+| Option              | What it is                                                                                                           |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `main`              | The module of your Worker. Default: TanStack Start's own, or your `src/server.ts`                                    |
+| `d1`                | Databases, with the directory of their migrations, of drizzle-kit or wrangler                                        |
+| `r2`                | Names of buckets                                                                                                     |
+| `rateLimits`        | `{ LIMIT: { limit: 10, period: 60 } }`                                                                               |
+| `durableObjects`    | The class that `main` exports, by the name of its binding: `{ ROOM: "Room" }`                                        |
+| `workflows`         | The same for workflows                                                                                               |
+| `vars`              | Variables and secrets                                                                                                |
+| `start`             | The options of `tanstackStart()`                                                                                     |
+| `mode`              | [`"fidelity"` or `"fast"`](#two-modes)                                                                               |
+| `serverEnvironment` | For a [static build](#without-vitest-and-as-a-static-build): the Vite environment of your pages. Default: `"client"` |
 
 For any other binding, use a fake. Put it in a setup file, with a [`snapshot()`](#in-a-test) after it: `env.IMAGES = …; snapshot();`.
 
@@ -158,6 +159,33 @@ The [CI of this repository](.github/workflows/ci.yml) keeps the LFS objects in a
 
 About 40 seconds of the job go to Docker, which downloads the image of Chromium, so a faster runner costs more than it saves. The jobs are two or three runs each, and differ up to 20 seconds. The price is that of the seconds of the whole job at [Ubicloud's rates](https://www.ubicloud.com/docs/about/pricing) of December 2026, $0.0025, $0.004 and $0.008 per minute. Ubicloud bills by the minute: if it rounds each of these jobs up to two, that is $5, $8 and $16.
 
+## Without Vitest, and as a static build
+
+A page of your own can run the app too, like a story of a component workshop. Import `standalone` before anything else:
+
+```ts
+import "vitest-plugin-tanstack-cloudflare/standalone";
+import { env } from "cloudflare:workers";
+import { newBrowserContext, renderServer } from "vitest-plugin-tanstack-cloudflare/test";
+
+async function open() {
+  await newBrowserContext();
+  await env.DB.prepare("insert into users (name) values ('Ada')").run();
+  await renderServer({ url: "/profile" });
+}
+void open();
+```
+
+This works with `vite dev`, and `vite build` makes it a directory of files, for any static host: the Worker, its migrations and SQLite are in it. [`test/static`](test/static) builds one, and opens it in Chromium and WebKit.
+
+- **Everyone can read what is in the build**: the code of your Worker, its migrations and the `vars`. Give it made-up values, and put it behind a login if the code is not public.
+- **It has to be at the root of its domain**, as the app is, and at `https:` or `localhost`.
+- **A Service Worker** passes what an `<img>`, a `<video>` or a font asks for to the page that shows it, and the app's Worker answers there. A page has only one Service Worker, so another one, like that of MSW, does not go with it.
+- **Keep `await renderServer()` out of the top level of a module.** In a build, what the app loads later can wait for that module.
+- **Caching:** the names of the files in `assets/` have a hash, so browsers can keep those forever. Serve the rest with `no-cache`.
+- **A build tool with a Vite environment of its own** for its pages, like Turbobook, gives its name as `serverEnvironment`. The app's browser code is built before it, and its files come with those of that environment.
+- Fast mode does not share modules between the pages of a build.
+
 ## How it works
 
 Vitest runs your tests in Vite's `client` environment. The plugin makes that the environment of your _server_, so a test and the Worker share their modules, `env` included. The browser code of your app gets an environment of its own, that Vite's module runner evaluates in the same tab. TanStack Start's own Vite plugin compiles both.
@@ -166,7 +194,7 @@ Vitest runs your tests in Vite's `client` environment. The plugin makes that the
 
 What a tab does not have, it adds:
 
-- **D1** is [SQLite in WebAssembly](https://sqlite.org/wasm), in memory. After each test it goes back to a copy of its pages, which takes less than a millisecond.
+- **D1** is [SQLite in WebAssembly](https://sqlite.org/wasm), in memory. The frames of a tab share its compiled code, and each has its own memory. After each test it goes back to a copy of its pages, which takes less than a millisecond.
 - **R2, rate limits, Durable Objects, WebSockets and workflows** are small implementations in [`src/cloudflare`](src/cloudflare). [The same tests](test/conformance) run on them and on `workerd`, with Cloudflare's own Vitest plugin. One thing differs on purpose: the period of a rate limit starts with the first call, and not by the clock, so a test cannot run into the next one.
 - **`AsyncLocalStorage`** comes from a transform of `await`, and requests that take turns.
 - **`Request` and `Response`** of the server keep the `Cookie` and `Set-Cookie` headers that a browser hides.
@@ -193,19 +221,27 @@ A big app takes seconds to load the first time in a tab: 2 to 3 for this one. Af
 - **The app cannot leave its origin.** A redirect to another site fails the test.
 - **Nothing waits for a clock.** The `sleep` of a workflow is over at once, a retry has no delay, and an alarm of a Durable Object only goes off with `runDurableObjectAlarm()`.
 - **`new Request()` in a test file is the browser's**, which drops a `Cookie` header. Use `handleRequest()`.
-- **Only Chromium.** The plugin uses its Navigation API.
+- **Chromium, and Safari from 26.2**, on iOS too, for the Navigation API. The tests of this repository run in Chromium and in Playwright's WebKit on Linux, and not on an iPhone. Firefox is not tested.
+- **WebKit allows 100 changes of the history in 10 seconds**, for all frames of a tab together, and throws after that. A page takes about three. So run a big suite in Chromium, and a small part of it in WebKit.
 - Queues, KV, Images, Hyperdrive, AI and other bindings are not there yet.
 
 ## Work on it
 
 ```sh
 pnpm install
-pnpm exec playwright install --only-shell chromium
-pnpm test                            # the bindings, in the tab and in workerd
+pnpm exec playwright install --only-shell chromium webkit
+pnpm test                            # the bindings in the tab and in workerd, a static build, and WebKit
 pnpm --filter notes test             # 500 tests
 pnpm --filter notes test:screenshots # with 1000 screenshots, in Docker
 pnpm check
 pnpm publish                         # not npm, which leaves out `publishConfig`
+```
+
+Playwright has no WebKit for every Linux. Without it, run one in Docker, and `pnpm test` with `WEBKIT_SERVER=ws://127.0.0.1:3000/`:
+
+```sh
+docker run --rm --init --network host mcr.microsoft.com/playwright:v1.66.0-noble \
+  npx -y playwright@1.66.0 run-server --port 3000 --host 127.0.0.1
 ```
 
 ## Thanks

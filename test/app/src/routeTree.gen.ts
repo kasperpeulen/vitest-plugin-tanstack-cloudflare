@@ -11,9 +11,11 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as FormRouteImport } from './routes/form'
+import { Route as PeopleRouteImport } from './routes/people'
 import { Route as SeenRouteImport } from './routes/seen'
 import { Route as StyledRouteImport } from './routes/styled'
 import { Route as ApiSplatRouteImport } from './routes/api.$'
+import { Route as MediaSplatRouteImport } from './routes/media.$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -23,6 +25,11 @@ const IndexRoute = IndexRouteImport.update({
 const FormRoute = FormRouteImport.update({
   id: '/form',
   path: '/form',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PeopleRoute = PeopleRouteImport.update({
+  id: '/people',
+  path: '/people',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SeenRoute = SeenRouteImport.update({
@@ -40,43 +47,65 @@ const ApiSplatRoute = ApiSplatRouteImport.update({
   path: '/api/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MediaSplatRoute = MediaSplatRouteImport.update({
+  id: '/media/$',
+  path: '/media/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/form': typeof FormRoute
+  '/people': typeof PeopleRoute
   '/seen': typeof SeenRoute
   '/styled': typeof StyledRoute
   '/api/$': typeof ApiSplatRoute
+  '/media/$': typeof MediaSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/form': typeof FormRoute
+  '/people': typeof PeopleRoute
   '/seen': typeof SeenRoute
   '/styled': typeof StyledRoute
   '/api/$': typeof ApiSplatRoute
+  '/media/$': typeof MediaSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/form': typeof FormRoute
+  '/people': typeof PeopleRoute
   '/seen': typeof SeenRoute
   '/styled': typeof StyledRoute
   '/api/$': typeof ApiSplatRoute
+  '/media/$': typeof MediaSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/form' | '/seen' | '/styled' | '/api/$'
+  fullPaths:
+    '/' | '/form' | '/people' | '/seen' | '/styled' | '/api/$' | '/media/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/form' | '/seen' | '/styled' | '/api/$'
-  id: '__root__' | '/' | '/form' | '/seen' | '/styled' | '/api/$'
+  to: '/' | '/form' | '/people' | '/seen' | '/styled' | '/api/$' | '/media/$'
+  id:
+    | '__root__'
+    | '/'
+    | '/form'
+    | '/people'
+    | '/seen'
+    | '/styled'
+    | '/api/$'
+    | '/media/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   FormRoute: typeof FormRoute
+  PeopleRoute: typeof PeopleRoute
   SeenRoute: typeof SeenRoute
   StyledRoute: typeof StyledRoute
   ApiSplatRoute: typeof ApiSplatRoute
+  MediaSplatRoute: typeof MediaSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -93,6 +122,13 @@ declare module '@tanstack/react-router' {
       path: '/form'
       fullPath: '/form'
       preLoaderRoute: typeof FormRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/people': {
+      id: '/people'
+      path: '/people'
+      fullPath: '/people'
+      preLoaderRoute: typeof PeopleRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/seen': {
@@ -116,15 +152,24 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/media/$': {
+      id: '/media/$'
+      path: '/media/$'
+      fullPath: '/media/$'
+      preLoaderRoute: typeof MediaSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   FormRoute: FormRoute,
+  PeopleRoute: PeopleRoute,
   SeenRoute: SeenRoute,
   StyledRoute: StyledRoute,
   ApiSplatRoute: ApiSplatRoute,
+  MediaSplatRoute: MediaSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

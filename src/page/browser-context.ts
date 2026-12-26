@@ -86,6 +86,12 @@ export const currentContext = (): BrowserContext | undefined => opened;
 /** Opens a browser context of the app, unless one is open. */
 export function openContext(): BrowserContext {
   if (opened) return opened;
+  if (!window.navigation) {
+    throw new Error(
+      "vitest-plugin-tanstack-cloudflare: this browser has no Navigation API. Safari has it from 26.2 " +
+        "(iOS 26.2), Chrome and Edge from 102, and Firefox from 147.",
+    );
+  }
   opened = new BrowserContext();
   // In the browser's own cookies, which what follows hides from the app: an
   // `<img>` sends it, and so says which test it is of.

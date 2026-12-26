@@ -21,12 +21,14 @@ type Worker = { fetch(request: Request, env: unknown, ctx: unknown): Promise<Res
 
 let worker: Promise<Worker> | undefined;
 
+export function setWorker(main: { default: Worker }): Promise<Worker> {
+  setMain(main);
+  return (worker = Promise.resolve(main.default));
+}
+
 /** Loads the app's Worker, once per tab. */
 export function loadWorker(): Promise<Worker> {
-  return (worker ??= import("virtual:tanstack-cloudflare/main").then((main) => {
-    setMain(main);
-    return main.default as Worker;
-  }));
+  return (worker ??= import("virtual:tanstack-cloudflare/main").then(setWorker));
 }
 
 // A test's own timers may be fake.

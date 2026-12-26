@@ -26,6 +26,7 @@
   "exports": {
     ".": "./src/plugin/index.ts",
     "./test": "./src/page/index.ts",
+    "./standalone": "./src/page/standalone.ts",
     "./screenshots": "./src/vrt/index.ts",
     "./package.json": "./package.json"
   },
@@ -38,6 +39,10 @@
       "./test": {
         "types": "./dist/page/index.d.ts",
         "default": "./dist/page/index.js"
+      },
+      "./standalone": {
+        "types": "./dist/page/standalone.d.ts",
+        "default": "./dist/page/standalone.js"
       },
       "./screenshots": {
         "types": "./dist/vrt/index.d.ts",

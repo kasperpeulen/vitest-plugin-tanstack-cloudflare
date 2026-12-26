@@ -1,16 +1,20 @@
+/// <reference path="./virtual.d.ts" />
 import {
   checkFetchedModules,
   createEnvironmentRunner,
+  environmentModule,
   forgetHeardVersions,
   versionOfModules,
 } from "@kasperpeulen/vitest-plugin-rsc/internal/utils";
+import { build } from "virtual:tanstack-cloudflare/files";
 import type { EvaluatedModuleNode, ModuleRunner } from "vite/module-runner";
 import { forgetElements, imagesLoaded } from "./answered-elements.ts";
 import { sendRequest } from "./app-requests.ts";
-import { BROWSER, CLIENT, ENTRY } from "./browser-code.ts";
+import { BROWSER, CLIENT, ENTRY } from "./browser-entries.ts";
 import {
   emptyDocument,
   loadDocument,
+  restoreUrl,
   unloadDocument,
   unloadKeptApp,
   type HistoryEntry,
@@ -83,7 +87,7 @@ export type Opening = { url: URL; headers: Headers; ssr: boolean };
 
 /** Opens the page that a test asks for. */
 export async function openPage({ url, headers, ssr }: Opening, from: PageStore) {
-  await leavePage();
+  await leaveForNext();
   if (!ssr) {
     await startPage(undefined, url.href);
     return undefined;
@@ -120,13 +124,13 @@ export async function navigate(
   // In a kept app the router of the next page loads it. A form that posts is a
   // request to the Worker in either mode.
   if (kept && !init.method) {
-    await leavePage();
+    await leaveForNext();
     return startPage(undefined, url.href, new Page(), after);
   }
   const request = new registry.Request(url, { ...init, signal });
   const loaded = await readDocument(await sendRequest(request, { from, navigation: true }));
   signal.throwIfAborted();
-  await leavePage();
+  await leaveForNext();
   await startPage({ ...loaded, after }, loaded.response.url);
 }
 
@@ -152,6 +156,8 @@ async function startPage(
   current = page;
   const { signal } = page;
   const hydrates = loaded !== undefined;
+  // In a build the modules are in chunks, and `forgetRouter()` cannot run one of them again.
+  const keeps = !hydrates && !build;
   registry.page = { hydrates };
   page.defer(() => (registry.page = undefined));
   if (hydrates || (kept && kept.modules !== (await versionOfModules(BROWSER)))) leaveKeptApp();
@@ -165,11 +171,11 @@ async function startPage(
       modules: await versionOfModules(BROWSER),
       releases: [() => void runner.close()],
     };
-    if (hydrates) page.defer(() => releaseAll(own.releases));
-    else kept = own;
+    if (keeps) kept = own;
+    else page.defer(() => releaseAll(own.releases));
     app = own;
   }
-  const forgetReact = await loadDocument(loaded?.html ?? emptyDocument, url, after, !hydrates);
+  const forgetReact = await loadDocument(loaded?.html ?? emptyDocument, url, after, keeps);
   signal.throwIfAborted();
 
   // What the app adds to the window and never takes back: a router's scroll
@@ -180,9 +186,10 @@ async function startPage(
   const channels = recordMessageChannels();
   releases.push(() => channels.remove());
   const started = (async () => {
-    const client = await runner.import<Client>(CLIENT);
-    if (!hydrates) forgetRouter(runner);
-    const { unmount, leaveApp } = await client.start(() => runner.import(ENTRY), signal);
+    const load = <T>(id: string) => runner.import<T>(environmentModule(BROWSER, id));
+    const client = await load<Client>(CLIENT);
+    if (keeps) forgetRouter(runner);
+    const { unmount, leaveApp } = await client.start(() => load(ENTRY), signal);
     channels.stop();
     releases.push(leaveApp);
     page.defer(() => {
@@ -230,7 +237,17 @@ function forgetRouter({ evaluatedModules }: ModuleRunner): void {
 let leaving: Promise<void> = Promise.resolve();
 
 /** Leaves the page, and waits for what the server still does for it. */
-export function leavePage(): Promise<void> {
+export async function leavePage(): Promise<void> {
+  try {
+    await leaveForNext();
+  } finally {
+    // Not when another page opened meanwhile.
+    if (!current) restoreUrl();
+  }
+}
+
+// Keeps the URL, which the next page replaces.
+function leaveForNext(): Promise<void> {
   const left = current;
   current = undefined;
   const pageLeft = left?.leave();

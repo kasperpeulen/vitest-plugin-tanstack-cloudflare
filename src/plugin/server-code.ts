@@ -10,7 +10,7 @@ import {
 } from "vite";
 import { configDefaults } from "vitest/config";
 import { registryGlobal } from "../page/registry.ts";
-import { SERVER } from "./environments.ts";
+import type { Environments } from "./environments.ts";
 
 // The code of the app's server, which runs in the page: it is compiled to use
 // a Worker's `fetch`, `Request` and `Response` in place of the browser's (see
@@ -70,12 +70,12 @@ export function optimizerPlugin() {
  * `import.meta.env.SSR` is `true` on a server, where Vite takes this
  * environment for a browser's. Before Vitest replaces `import.meta.env`.
  */
-export function serverEnv(): Plugin {
+export function serverEnv(environments: Environments): Plugin {
   let isTestFile: (file: string) => boolean;
   return {
     name: "tanstack-cloudflare:server-env",
     enforce: "pre",
-    applyToEnvironment: ({ name }) => name === SERVER,
+    applyToEnvironment: ({ name }) => name === environments.server,
     configResolved: (config) => void (isTestFile = testFiles(config)),
     transform: {
       filter: { code: "import.meta.env.SSR" },
@@ -87,19 +87,37 @@ export function serverEnv(): Plugin {
   };
 }
 
+const styles = /\.(css|less|sass|scss|styl|stylus|pcss|postcss)($|\?)/;
+
 /**
  * CSS that a component imports. On a server that does nothing: the browser's
  * copy of the component adds it to the page. Here Vite would add it to the
  * document as the Worker loads, and to every page.
  */
-export function serverStyles(): Plugin {
+export function serverStyles(environments: Environments, sources: string): Plugin {
+  const nothing = "\0tanstack-cloudflare:server-style";
+  let directory: string;
   return {
     name: "tanstack-cloudflare:server-styles",
     enforce: "post",
-    applyToEnvironment: ({ name }) => name === SERVER,
+    applyToEnvironment: ({ name }) => name === environments.server,
+    configResolved({ root }) {
+      directory = `${normalizePath(path.resolve(root, sources))}/`;
+    },
+    // In a build it would be a stylesheet of the host, also under another page of the app.
+    resolveId: {
+      order: "pre",
+      filter: { id: { include: styles, exclude: /\.module\.\w+$|\?/ } },
+      handler(_, importer = "") {
+        const file = fileOf(importer);
+        if (this.environment.mode !== "build") return;
+        if (file.startsWith(directory) || file.includes("/node_modules/")) return nothing;
+      },
+    },
+    load: { filter: { id: new RegExp(nothing) }, handler: () => "export default undefined;" },
     transform: {
       filter: {
-        id: /\.(css|less|sass|scss|styl|stylus|pcss|postcss)($|\?)/,
+        id: styles,
         code: /__vite__updateStyle\(/,
       },
       handler: (code) => ({
@@ -115,12 +133,12 @@ export function serverStyles(): Plugin {
  * `import("@opentelemetry/api")` in a `try`. Importing it fails as the code
  * runs, as in a Worker, where Vite would not serve the module that asks.
  */
-export function missingPackages(): Plugin {
+export function missingPackages(environments: Environments): Plugin {
   const prefix = "\0tanstack-cloudflare:missing:";
   return {
     name: "tanstack-cloudflare:missing-packages",
     enforce: "post",
-    applyToEnvironment: ({ name }) => name === SERVER,
+    applyToEnvironment: ({ name }) => name === environments.server,
     resolveId: {
       order: "post",
       filter: { id: /^[@\w]/ },
@@ -151,13 +169,13 @@ function testFiles(config: ResolvedConfig): (file: string) => boolean {
 }
 
 /** For the other modules of the server. Not a test file: that is the browser's, with its `fetch`. */
-export function serverCode(): Plugin {
+export function serverCode(environments: Environments): Plugin {
   let isTestFile: (file: string) => boolean = () => false;
   let cacheDir = "";
   return {
     name: "tanstack-cloudflare:server-code",
     enforce: "post",
-    applyToEnvironment: ({ name }) => name === SERVER,
+    applyToEnvironment: ({ name }) => name === environments.server,
     configResolved(config) {
       cacheDir = `${normalizePath(path.resolve(config.root, config.cacheDir))}/`;
       isTestFile = testFiles(config);
