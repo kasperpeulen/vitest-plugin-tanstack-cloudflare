@@ -46,3 +46,21 @@ export function keepDates(): void {
     },
   });
 }
+
+const realNow = RealDate.now;
+let lastNow = 0;
+
+/**
+ * What `read` returns with a real clock that never says the same time twice,
+ * also while a test has set the time or spies on `Date.now()`.
+ */
+export function withRealClock<T>(read: () => T): T {
+  const before = current;
+  const now = () => (lastNow = Math.max(lastNow + 1, realNow()));
+  current = Object.create(RealDate, { now: { value: now } }) as DateConstructor;
+  try {
+    return read();
+  } finally {
+    current = before;
+  }
+}

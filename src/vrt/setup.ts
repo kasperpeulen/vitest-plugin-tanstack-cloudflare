@@ -1,5 +1,6 @@
 import { afterEach, expect } from "vitest";
 import { commands, page } from "vitest/browser";
+import { forgetEveryBitmap } from "../page/answered-elements.ts";
 import { registry } from "../page/registry.ts";
 import { waitForAssets } from "./assets.ts";
 
@@ -28,6 +29,8 @@ style.textContent = `
   }
 `;
 document.head.append(style);
+
+forgetEveryBitmap();
 
 // A test's own timers and frames may be fake.
 const requestFrame = window.requestAnimationFrame.bind(window);

@@ -61,6 +61,10 @@ export default defineConfig({
       },
       {
         root: file("."),
+        test: { name: "runs", include: ["runs/runs.test.ts"], testTimeout: 60_000 },
+      },
+      {
+        root: file("."),
         plugins: [
           cloudflareTest(async () => ({
             main: file("app/src/worker.ts"),

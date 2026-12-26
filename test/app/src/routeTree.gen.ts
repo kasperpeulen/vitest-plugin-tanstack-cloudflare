@@ -14,6 +14,7 @@ import { Route as FormRouteImport } from './routes/form'
 import { Route as PeopleRouteImport } from './routes/people'
 import { Route as SeenRouteImport } from './routes/seen'
 import { Route as StyledRouteImport } from './routes/styled'
+import { Route as WorkerRouteImport } from './routes/worker'
 import { Route as ApiSplatRouteImport } from './routes/api.$'
 import { Route as MediaSplatRouteImport } from './routes/media.$'
 
@@ -42,6 +43,11 @@ const StyledRoute = StyledRouteImport.update({
   path: '/styled',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorkerRoute = WorkerRouteImport.update({
+  id: '/worker',
+  path: '/worker',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSplatRoute = ApiSplatRouteImport.update({
   id: '/api/$',
   path: '/api/$',
@@ -59,6 +65,7 @@ export interface FileRoutesByFullPath {
   '/people': typeof PeopleRoute
   '/seen': typeof SeenRoute
   '/styled': typeof StyledRoute
+  '/worker': typeof WorkerRoute
   '/api/$': typeof ApiSplatRoute
   '/media/$': typeof MediaSplatRoute
 }
@@ -68,6 +75,7 @@ export interface FileRoutesByTo {
   '/people': typeof PeopleRoute
   '/seen': typeof SeenRoute
   '/styled': typeof StyledRoute
+  '/worker': typeof WorkerRoute
   '/api/$': typeof ApiSplatRoute
   '/media/$': typeof MediaSplatRoute
 }
@@ -78,15 +86,31 @@ export interface FileRoutesById {
   '/people': typeof PeopleRoute
   '/seen': typeof SeenRoute
   '/styled': typeof StyledRoute
+  '/worker': typeof WorkerRoute
   '/api/$': typeof ApiSplatRoute
   '/media/$': typeof MediaSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/form' | '/people' | '/seen' | '/styled' | '/api/$' | '/media/$'
+    | '/'
+    | '/form'
+    | '/people'
+    | '/seen'
+    | '/styled'
+    | '/worker'
+    | '/api/$'
+    | '/media/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/form' | '/people' | '/seen' | '/styled' | '/api/$' | '/media/$'
+  to:
+    | '/'
+    | '/form'
+    | '/people'
+    | '/seen'
+    | '/styled'
+    | '/worker'
+    | '/api/$'
+    | '/media/$'
   id:
     | '__root__'
     | '/'
@@ -94,6 +118,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/seen'
     | '/styled'
+    | '/worker'
     | '/api/$'
     | '/media/$'
   fileRoutesById: FileRoutesById
@@ -104,6 +129,7 @@ export interface RootRouteChildren {
   PeopleRoute: typeof PeopleRoute
   SeenRoute: typeof SeenRoute
   StyledRoute: typeof StyledRoute
+  WorkerRoute: typeof WorkerRoute
   ApiSplatRoute: typeof ApiSplatRoute
   MediaSplatRoute: typeof MediaSplatRoute
 }
@@ -145,6 +171,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StyledRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/worker': {
+      id: '/worker'
+      path: '/worker'
+      fullPath: '/worker'
+      preLoaderRoute: typeof WorkerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/$': {
       id: '/api/$'
       path: '/api/$'
@@ -168,6 +201,7 @@ const rootRouteChildren: RootRouteChildren = {
   PeopleRoute: PeopleRoute,
   SeenRoute: SeenRoute,
   StyledRoute: StyledRoute,
+  WorkerRoute: WorkerRoute,
   ApiSplatRoute: ApiSplatRoute,
   MediaSplatRoute: MediaSplatRoute,
 }

@@ -2,7 +2,7 @@ import "./platform.ts";
 import { afterAll, afterEach, beforeEach, expect, vi } from "vitest";
 import options from "virtual:tanstack-cloudflare/options";
 import { fetchAppAhead } from "./browser-code.ts";
-import { keepDates } from "./dates.ts";
+import { keepDates, withRealClock } from "./dates.ts";
 import { registry } from "./registry.ts";
 
 // The setup file of every test file, which the plugin registers.
@@ -11,8 +11,21 @@ const isFirstFile = registry.speedFeatures === undefined;
 registry.speedFeatures = options.speedFeatures;
 if (isFirstFile) {
   keepDates();
+  importAnew();
   void fetchAppAhead();
 }
+
+// Vitest imports the setup files again for every test file, by a URL with the
+// time in it. When a test has stopped the clock that URL stays the same, so the
+// browser would not run them again, and the file would have none of their hooks.
+function importAnew(): void {
+  const { runner } = (window as unknown as { __vitest_browser_runner__: { runner: Importer } })
+    .__vitest_browser_runner__;
+  const importFile = runner.importFile;
+  runner.importFile = (...args) => withRealClock(() => importFile(...args));
+}
+type Importer = { importFile(file: string, mode: "setup" | "collect"): Promise<unknown> };
+
 // After the platform, which the modules of the server read as they load. The
 // app's Worker comes with the rest, which waits for SQLite.
 const [

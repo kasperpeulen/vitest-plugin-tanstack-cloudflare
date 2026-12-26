@@ -10,6 +10,7 @@ import {
   serverCodeKey,
   serverEnv,
   serverStyles,
+  webWorkers,
 } from "./server-code.ts";
 import type { Bindings } from "../cloudflare/bindings.ts";
 import { APP, type Environments, renameEnvironments, SERVER } from "./environments.ts";
@@ -91,6 +92,7 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
     serverEnv(environments),
     serverStyles(environments, sourcesOf(options)),
     serverCode(environments),
+    webWorkers(environments, local("page/worker")),
     missingPackages(environments),
     bundledRouter(),
   ];

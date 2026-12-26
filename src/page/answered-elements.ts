@@ -30,22 +30,54 @@ export async function imagesLoaded(): Promise<void> {
   ]);
 }
 
+let loads: PerformanceObserver | undefined;
+const forgetting = new Set<string>();
+
+/**
+ * Forgets every bitmap once it has loaded, so an `<img>` that comes later loads
+ * it anew. From the same image in a larger size Chromium can make a smaller
+ * one, which is a few shades off: how a page looks would depend on what the tab
+ * showed before. Not for a background of the CSS, which stays with its style.
+ */
+export function forgetEveryBitmap(): void {
+  if (loads) return;
+  loads = new PerformanceObserver((list) => forget(bitmapsIn(list.getEntries())));
+  loads.observe({ type: "resource", buffered: true });
+}
+
+const bitmapsIn = (entries: PerformanceEntryList) =>
+  (entries as PerformanceResourceTiming[])
+    .filter(({ name, contentType, initiatorType }) => {
+      // Of `forget()` itself, and not a preload of the app.
+      if (initiatorType === "link" && forgetting.delete(name)) return false;
+      if (contentType === "image/svg+xml") return false;
+      // Of another site only the element that asked is known.
+      return contentType ? contentType.startsWith("image/") : initiatorType === "img";
+    })
+    .map(({ name }) => name);
+
 /** Whether a request for a stylesheet can be one of `forgetElements()`, which needs no answer. */
 export const isForgotten = (url: string): boolean => forgotten.has(url);
 
-/**
- * Has the next page ask again for what the Worker answered. Chromium shows an
- * image again that this document has had, also one with `no-store`, until the
- * document asks for its URL as something else than an image.
- */
+/** Has the next page ask again for what the Worker answered. */
 export function forgetElements(): void {
-  for (const url of answered) {
+  if (loads) forget(bitmapsIn(loads.takeRecords()));
+  forget(answered);
+  answered.clear();
+}
+
+/**
+ * Chromium shows an image again that this document has had, also one with
+ * `no-store`, until the document asks for its URL as something else than an image.
+ */
+function forget(urls: Iterable<string>): void {
+  for (const url of new Set(urls)) {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = url;
     document.head.append(link);
     link.remove();
     forgotten.add(link.href);
+    if (loads) forgetting.add(link.href);
   }
-  answered.clear();
 }

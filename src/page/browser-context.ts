@@ -79,6 +79,16 @@ const bindings: Binding[] = [
 ];
 const saved = new Map<Binding, PropertyDescriptor | undefined>();
 
+const nativeCookie = Object.getOwnPropertyDescriptor(Document.prototype, "cookie")!;
+
+function newContext(): BrowserContext {
+  opened = new BrowserContext();
+  // In the browser's own cookies, which the app does not see: an `<img>` sends
+  // it, and so says which test it is of.
+  nativeCookie.set!.call(document, `${tabCookie}=${tab}.${opened.id}; path=/`);
+  return opened;
+}
+
 const followed = (event: Event) => followNavigation(event, context().store);
 
 export const currentContext = (): BrowserContext | undefined => opened;
@@ -92,17 +102,22 @@ export function openContext(): BrowserContext {
         "(iOS 26.2), Chrome and Edge from 102, and Firefox from 147.",
     );
   }
-  opened = new BrowserContext();
-  // In the browser's own cookies, which what follows hides from the app: an
-  // `<img>` sends it, and so says which test it is of.
-  document.cookie = `${tabCookie}=${tab}.${opened.id}; path=/`;
   for (const binding of bindings) {
     const { target, name, own } = binding;
     saved.set(binding, Object.getOwnPropertyDescriptor(target, name));
     Object.defineProperty(target, name, own);
   }
   navigation.addEventListener("navigate", followed);
-  return opened;
+  return newContext();
+}
+
+/**
+ * Opens another browser context in place of the one that is open. What the
+ * document has for the app stays, and so does a spy of the test on it.
+ */
+export function replaceContext(): void {
+  if (opened) newContext();
+  else openContext();
 }
 
 /** Closes the browser context, and puts back what the document had. */

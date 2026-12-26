@@ -103,7 +103,7 @@ From `vitest-plugin-tanstack-cloudflare/test`:
 - `page` has the locators of Vitest, answered in the document itself instead of over a connection to Playwright. Its clicks and keys are [events that a script dispatches](https://www.npmjs.com/package/@kasperpeulen/dom-locators). For those of a real mouse, use `page` of `vitest/browser`, which is slower.
 - `snapshot()` in a setup file or at the top of a test file: every test of the file starts with the databases and `env` as they are now.
 - `runDurableObjectAlarm(stub)` runs the alarm of a Durable Object now.
-- `newBrowserContext()` is another visitor, without cookies and with an empty storage. The databases stay.
+- `newBrowserContext()` is another visitor, without cookies and with an empty storage. The databases stay, and so does a spy on `fetch`.
 - `cleanup()` does what the plugin does after every test: it closes the page and resets the bindings.
 
 `env` and `exports` of `cloudflare:workers` are the Worker's own, also in a test. `drizzle(env.DB)` works in both.
@@ -140,6 +140,10 @@ One pixel that differs fails the test, and that works because every machine rend
 - Flags of Chromium turn off what depends on the CPU or on the frame before.
 - A capture waits for fonts, images and the page's own reaction to its size, and for nothing else. So end a test with an assertion on what the page shows, and not on its URL.
 - A font with `font-display: optional` gets `swap`: otherwise it only shows if it is there within 100 ms.
+
+At its end a run says how many screenshots it compared. It fails when a test file passed and has a screenshot next to it that no test compared, or when the test file of a screenshot is gone. So a green run has looked at all of them, and a renamed test leaves none behind: delete those yourself. A test file with a test that was skipped, as with `-t`, is not checked for this.
+
+Chromium can make a small image from a larger one that it still has, a few shades off. So every `<img>` loads its bitmap anew, and what the tab showed before does not matter. For a background of the CSS it still does: when tests show the same bitmap in two sizes that way, use a file for each size.
 
 The page is at `http://127.0.0.1` then, not at `localhost`. A Worker that checks its host has to allow both.
 
@@ -211,8 +215,9 @@ A big app takes seconds to load the first time in a tab: 2 to 3 for this one. Af
 ## Limits
 
 - **With fake timers, move the clock yourself.** The `page` of this package waits on the real one, where that of `vitest/browser` moves the fake one along.
+- **A spy on `fetch` is for one test.** Set it in the test or a `beforeEach`: every test starts with a `fetch` of its own. A module that imports `vitest` has the `fetch`, `Request` and `Response` of the browser, as a test file does. Any other module that a test imports has those of the Worker.
 - **Requests take turns.** A tab cannot follow `AsyncLocalStorage` through requests at once. So a request that waits for another one of the page waits forever, a response that stays open holds up the next one for 5 seconds, and `test.concurrent` does not work.
-- **The Worker gets what `fetch`, `WebSocket`, links, forms and elements like `<img>` ask for.** `XMLHttpRequest`, `EventSource`, `sendBeacon()`, an `<iframe>`, and a script or stylesheet at a URL of the Worker get to Vite's dev server.
+- **The Worker gets what `fetch`, `WebSocket`, links, forms and elements like `<img>` ask for.** `XMLHttpRequest`, `EventSource`, `sendBeacon()`, an `<iframe>`, a script or stylesheet at a URL of the Worker, and everything a Web Worker asks for get to Vite's dev server.
 - **A `fetch` of the Worker to another site is the tab's**, so CORS counts. Mock such a service, with [MSW](https://mswjs.io) or a spy on `fetch`.
 - **What a module of the Worker keeps in a variable stays** for the next test, as in an isolate of Cloudflare.
 - **The page shows once the server has written all of its HTML**, so a test does not see it stream in.
@@ -230,7 +235,7 @@ A big app takes seconds to load the first time in a tab: 2 to 3 for this one. Af
 ```sh
 pnpm install
 pnpm exec playwright install --only-shell chromium webkit
-pnpm test                            # the bindings in the tab and in workerd, a static build, and WebKit
+pnpm test                            # the bindings in the tab and in workerd, a static build, whole runs, and WebKit
 pnpm --filter notes test             # 500 tests
 pnpm --filter notes test:screenshots # with 1000 screenshots, in Docker
 pnpm check

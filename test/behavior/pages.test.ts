@@ -30,6 +30,11 @@ test("runs the server's code as a Worker, and the browser's as a browser", async
   });
 });
 
+test("runs a Web Worker of the app, and what that imports", async () => {
+  await renderServer({ url: "/worker" });
+  await expect.element(page.getByText("HELLO! function")).toBeInTheDocument();
+});
+
 test("keeps an HttpOnly cookie from the page, and sends it to the server", async () => {
   await renderServer({ url: "/seen" });
   expect(document.cookie).toBe("");

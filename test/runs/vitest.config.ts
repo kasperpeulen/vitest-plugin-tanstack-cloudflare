@@ -1,0 +1,50 @@
+import { fileURLToPath } from "node:url";
+import { playwright } from "@vitest/browser-playwright";
+import { tanstackCloudflare } from "vitest-plugin-tanstack-cloudflare";
+import { screenshots } from "vitest-plugin-tanstack-cloudflare/screenshots";
+import type { Plugin } from "vite";
+import { args } from "../../src/vrt/provider.ts";
+import { defineConfig } from "vitest/config";
+
+// The runs that runs.test.ts starts: the test files of one directory, in one tab.
+
+const file = (name: string) => fileURLToPath(new URL(name, import.meta.url));
+const directory = process.env.RUN!;
+
+/** The browser of this computer in place of the one in Docker: a run only compares with itself. */
+const localBrowser: Plugin = {
+  name: "local-browser",
+  config({ test }) {
+    test!.globalSetup = [];
+    test!.browser!.provider = playwright({ launchOptions: { args } });
+  },
+};
+
+export default defineConfig({
+  root: file("../app"),
+  // Next to the runs of test/vitest.config.ts, which have other plugins.
+  cacheDir: `node_modules/.vite-${directory}`,
+  plugins: [
+    tanstackCloudflare({
+      main: "src/server.ts",
+      mode: "fast",
+      d1: { DB: { migrations: file("../app/migrations") } },
+      r2: ["MEDIA"],
+    }),
+    directory === "clock" ? [] : [screenshots(), localBrowser],
+  ],
+  test: {
+    dir: file(directory),
+    include: ["*.test.ts"],
+    setupFiles: directory === "clock" ? [file("clock/setup.ts")] : [],
+    isolate: false,
+    maxWorkers: 1,
+    browser: {
+      enabled: true,
+      headless: true,
+      screenshotFailures: false,
+      provider: playwright(),
+      instances: [{ browser: "chromium" }],
+    },
+  },
+});
