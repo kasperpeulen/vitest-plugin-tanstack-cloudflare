@@ -78,3 +78,21 @@ test("has the Worker answer an <img>, with the cookies of the page", async () =>
   image.src = "/api/photo?of=this-test";
   await expect.poll(() => image.naturalWidth).toBe(30);
 });
+
+test("leaves the router of a page behind, also when it navigates later", async () => {
+  const { unmount } = await renderServer({ url: "/" });
+  const { __TSR_ROUTER__: router } = window as unknown as {
+    __TSR_ROUTER__: { navigate(to: { to: string }): Promise<void> };
+  };
+  await unmount();
+  const { href } = location;
+  // Never done, as nothing renders it.
+  void router.navigate({ to: "/styled" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(location.href).toBe(href);
+});
+
+test("has no CSS that a browser would not have", async () => {
+  await renderServer({ url: "/" });
+  expect(getComputedStyle(document.body).margin).toBe("8px");
+});

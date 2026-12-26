@@ -45,6 +45,26 @@ function afterQueuedTasks(): Promise<void> {
   });
 }
 
+// Where the pointer rests: an invisible pixel in the corner of Vitest's own
+// page, over the frame of the tests, so it hovers nothing of the app. Only a
+// test that moved the pointer costs a move back.
+const parkId = "tanstack-cloudflare-parked-pointer";
+
+async function parkPointer(): Promise<void> {
+  const top = window.top!.document;
+  let target = top.getElementById(parkId);
+  if (!target) {
+    target = top.createElement("div");
+    target.id = parkId;
+    target.style.cssText =
+      "position:fixed;inset:0 auto auto 0;width:1px;height:1px;z-index:2147483647";
+    top.documentElement.append(target);
+  }
+  if (target.matches(":hover")) return;
+  await commands.parkPointer();
+  await afterQueuedTasks();
+}
+
 // The page reacts to a new size in the next rendering step, and React in the
 // tasks after it. Twice: the ResizeObservers of that step come after its
 // frame's callbacks.
@@ -93,7 +113,7 @@ function fullName(task: { name: string; suite?: { name: string } }): string {
 afterEach(async ({ task }) => {
   // A failed test leaves no state worth a reference, and others no page.
   if (task.result?.state === "fail" || !registry.page) return;
-  await commands.parkPointer();
+  await parkPointer();
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   window.scrollTo(0, 0);
   try {

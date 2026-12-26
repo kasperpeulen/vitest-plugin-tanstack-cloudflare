@@ -108,6 +108,13 @@ function page(options: Options): Plugin {
       };
       return {
         resolve: { alias },
+        // Without the CSS that Vitest's own page has for `html` and `body`: a
+        // browser does not have it, and it can win from the app's.
+        test: {
+          browser: {
+            testerHtmlPath: fileURLToPath(new URL("../page/tester.html", import.meta.url)),
+          },
+        },
         environments: {
           [SERVER]: {
             // `worker` before what a browser gets: React's server renderer for a

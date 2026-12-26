@@ -186,18 +186,26 @@ async function startPage(
     channels.stop();
     releases.push(leaveApp);
     page.defer(() => {
-      const { __TSR_ROUTER__: router } = window as {
-        __TSR_ROUTER__?: { history: { destroy(): void } };
-      };
+      const { __TSR_ROUTER__: router } = window as { __TSR_ROUTER__?: { history: History } };
       forgetReact();
       unmount();
-      // It puts back the methods of `window.history` that it replaced.
-      router?.history.destroy();
+      if (router) leaveHistory(router.history);
     });
   })();
   page.started = started;
   await started;
   signal.throwIfAborted();
+}
+
+type History = Record<"flush" | "destroy" | "push" | "replace", () => void>;
+
+// The router of a page that is left can still navigate, when a loader or a
+// server function that it waited for is done. In a browser it is gone by then.
+function leaveHistory(history: History): void {
+  // What it has queued calls the methods of `window.history` that `destroy()` puts back.
+  history.flush();
+  history.destroy();
+  history.push = history.replace = () => {};
 }
 
 // `<StartClient>` keeps the router of its page in its module. For the next
