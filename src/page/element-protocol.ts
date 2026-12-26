@@ -1,7 +1,18 @@
 // What the tab and the dev server agree on for the requests of elements.
 
 export const streamPath = "/__tanstack_cloudflare/requests";
-export const answerPath = "/__tanstack_cloudflare/answer";
+/** What the tab answers, over its WebSocket: a browser has six connections, and the elements that
+ * wait can have them all. */
+export const answerEvent = "tanstack-cloudflare:answer";
+export type ElementAnswer = {
+  tab: string;
+  /** Of the request. */
+  of: string;
+  status: number;
+  headers: Record<string, string>;
+  /** In base64. */
+  body: string;
+};
 /** Says which tab a request is of, and which browser context there: `<tab>.<context>`. */
 export const tabCookie = "__tanstack_cloudflare_tab";
 

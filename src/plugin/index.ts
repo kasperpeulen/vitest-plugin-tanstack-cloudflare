@@ -250,8 +250,13 @@ function migrationsIn(directory: string): string[] {
 }
 
 function filesModule(directory: string, sources: string): string {
-  const files = existsSync(directory) ? readdirSync(directory, { recursive: true }) : [];
-  const paths = files.map((file) => `/${normalizePath(String(file))}`);
+  // Not the directories: the app can have a page at the same path.
+  const files = existsSync(directory)
+    ? readdirSync(directory, { recursive: true, withFileTypes: true }).filter((it) => it.isFile())
+    : [];
+  const paths = files.map((file) => {
+    return `/${normalizePath(path.relative(directory, path.join(file.parentPath, file.name)))}`;
+  });
   return `export const publicFiles = ${JSON.stringify(paths)};
 export const sources = ${JSON.stringify(sources)};`;
 }

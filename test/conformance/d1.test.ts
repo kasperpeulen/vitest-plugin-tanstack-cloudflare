@@ -127,3 +127,11 @@ test.for([1, 2])("starts without the settings of another test, visit %i", async 
   await expect(insert.run()).rejects.toThrow("CHECK constraint failed");
   await env.DB.prepare("PRAGMA ignore_check_constraints = ON").run();
 });
+
+// A relational query of Drizzle gives every column of a row two of them.
+test("takes 127 arguments of a function", async () => {
+  const count = (n: number) =>
+    db.prepare(`SELECT json_array_length(json_array(${Array(n).fill(1)})) AS n`).first("n");
+  expect(await count(127)).toBe(127);
+  await expect(count(128)).rejects.toThrow("too many arguments on function json_array");
+});

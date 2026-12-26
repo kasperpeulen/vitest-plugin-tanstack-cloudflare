@@ -108,6 +108,10 @@ test("follows a redirect to a file of public/", async () => {
   expect(await response.text()).toContain("<svg");
 });
 
+test("asks the Worker for a path that is a directory in public/", async () => {
+  expect(await (await handleRequest("/api/directory")).text()).toBe("the page");
+});
+
 test("stops a body that is aborted", async () => {
   await renderServer({ url: "/" });
   const abort = new AbortController();

@@ -1,7 +1,8 @@
-import { isAppUrl, nativeFetch, sendRequest } from "./app-requests.ts";
+import { askDevServer } from "@kasperpeulen/vitest-plugin-rsc/internal/utils";
+import { isAppUrl, sendRequest } from "./app-requests.ts";
 import { elementAnswered } from "./answered-elements.ts";
 import { currentContext, tab } from "./browser-context.ts";
-import { answerPath, streamPath } from "./element-protocol.ts";
+import { answerEvent, type ElementAnswer, streamPath } from "./element-protocol.ts";
 import { registry } from "./registry.ts";
 
 // The app's Worker answers the requests that no `fetch` makes, like those of an
@@ -16,18 +17,21 @@ export function answerElements(): void {
     const { id, context, url, headers } = JSON.parse(data) as ElementRequest;
     elementAnswered(url);
     const response = await answer(new URL(url, window.location.origin), headers, context);
-    const query = new URLSearchParams({ tab, id, status: String(response.status) });
     const sent = Object.fromEntries(response.headers);
     // The cookies are in the store of the page by now, not for the browser's
     // own. The body comes as it is: its length is of what goes over this connection.
     for (const name of ["set-cookie", "content-encoding", "content-length", "transfer-encoding"]) {
       delete sent[name];
     }
-    await nativeFetch(`${answerPath}?${query}`, {
-      method: "POST",
-      headers: { "x-headers": JSON.stringify(sent) },
-      body: await response.arrayBuffer(),
-    });
+    const body = new Uint8Array(await response.arrayBuffer()).toBase64();
+    const { status } = response;
+    await askDevServer(answerEvent, {
+      tab,
+      of: id,
+      status,
+      headers: sent,
+      body,
+    } satisfies ElementAnswer);
   };
 }
 

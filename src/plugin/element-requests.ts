@@ -1,8 +1,15 @@
+import { answerPage } from "@kasperpeulen/vitest-plugin-rsc/internal/page-bridge";
 import { statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { Plugin } from "vite";
-import { answerPath, isOfDevServer, streamPath, tabCookie } from "../page/element-protocol.ts";
+import {
+  answerEvent,
+  type ElementAnswer,
+  isOfDevServer,
+  streamPath,
+  tabCookie,
+} from "../page/element-protocol.ts";
 
 // The requests that no `fetch` makes: an `<img>`, a `<video>`, a background of
 // the CSS. They reach the dev server, where the app's Worker is in the tab. So
@@ -23,6 +30,15 @@ export function elementRequests(sources: string): Plugin {
       const isPublic = (pathname: string) =>
         publicDir !== "" &&
         statSync(path.join(publicDir, decodeURI(pathname)), { throwIfNoEntry: false })?.isFile();
+      answerPage(server, answerEvent, ({ tab, of, status, headers, body }: ElementAnswer) => {
+        const asked = waiting.get(of);
+        if (asked?.tab !== tab) return;
+        waiting.delete(of);
+        // Another test can have something else at the same URL: see `forgetElements()` too.
+        asked.answer
+          .writeHead(status, { ...headers, "cache-control": "no-store" })
+          .end(Buffer.from(body, "base64"));
+      });
       server.middlewares.use((request: IncomingMessage, response: ServerResponse, next) => {
         const url = new URL(request.url ?? "/", "http://dev.server");
         if (url.pathname === streamPath) {
@@ -33,22 +49,6 @@ export function elementRequests(sources: string): Plugin {
             if (tabs.get(tab) === response) tabs.delete(tab);
             for (const of of waiting.values()) if (of.tab === tab) of.answer.writeHead(504).end();
           });
-          return;
-        }
-        if (url.pathname === answerPath) {
-          const id = url.searchParams.get("id")!;
-          const asked = waiting.get(id);
-          if (asked?.tab !== url.searchParams.get("tab")) return void response.writeHead(404).end();
-          const headers = JSON.parse(String(request.headers["x-headers"])) as object;
-          const { answer } = asked;
-          waiting.delete(id);
-          // Another test can have something else at the same URL: see `forgetElements()` too.
-          answer.writeHead(Number(url.searchParams.get("status")), {
-            ...headers,
-            "cache-control": "no-store",
-          });
-          request.pipe(answer);
-          request.on("end", () => response.end());
           return;
         }
         const { cookie = "", "sec-fetch-dest": destination, range } = request.headers;

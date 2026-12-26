@@ -54,6 +54,8 @@ export const Route = createFileRoute("/api/$")({
             return new Response(
               new ReadableStream({ start: (it) => it.enqueue(new Uint8Array(1)) }),
             );
+          case "directory":
+            return new Response("the page");
           case "to-public":
             return new Response(null, { status: 302, headers: { location: "/dot.svg" } });
           case "slow-body":
