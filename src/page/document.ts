@@ -48,15 +48,15 @@ export function restoreUrl(): void {
 // What the browser code of a kept app added to the `<head>`: its CSS. It stays as its pages are left, until the app is.
 const keptNodes = new Set<ChildNode>();
 
-const staysDuringPage = (node: Node) =>
-  node instanceof HTMLScriptElement || node instanceof HTMLStyleElement;
-
 // The CSS that a module of the app imports is in a `<style>` that Vite's client
 // adds as the module evaluates, so it is the page's, or the kept app's. The
 // client removes it, or it would not add it again.
 type ViteClient = { removeStyle(id: string): void };
 const isViteStyle = (node: Node) =>
   node instanceof HTMLStyleElement && node.hasAttribute("data-vite-dev-id");
+
+const staysDuringPage = (node: Node) =>
+  node instanceof HTMLScriptElement || node instanceof HTMLStyleElement;
 
 function removeNode(node: ChildNode): void {
   const { __vitest_plugin_rsc_vite_client__: client } = globalThis as {
@@ -134,6 +134,7 @@ export async function loadDocument(
   );
   const brought = new Set<Node>();
   const parked: Node[] = [];
+  const turnedOff: Element[] = [];
   const pageBody = document.createElement("body");
 
   let leaveNow!: () => void;
@@ -154,6 +155,7 @@ export async function loadDocument(
       }
     }
     document.head.append(...parked);
+    for (const style of turnedOff) style.removeAttribute("media");
     runnerBody.append(...pageBody.childNodes);
     // A body that never showed has no parent: the runner's stays.
     pageBody.replaceWith(runnerBody);
@@ -207,7 +209,14 @@ export async function loadDocument(
   // The page shows, in place of what was there, in one go.
   for (const node of runnerBody.childNodes) before.add(node);
   for (const node of Array.from(document.head.childNodes)) {
-    if (!before.has(node) || staysDuringPage(node)) continue;
+    if (!before.has(node)) continue;
+    // CSS that a module of the document's own imports, which a page of the app
+    // does not have. It stays in its place, where Vite's client looks for it.
+    if (isViteStyle(node)) {
+      (node as Element).setAttribute("media", "not all");
+      turnedOff.push(node as Element);
+    }
+    if (staysDuringPage(node)) continue;
     parked.push(node);
     node.remove();
   }

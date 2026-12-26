@@ -50,6 +50,17 @@ export const Route = createFileRoute("/api/$")({
             });
           case "store-inner":
             return new Response("ok");
+          case "builtin": {
+            // As Better Auth has it: what stays an import in a build is for Node.js.
+            const { AsyncLocalStorage: Builtin } =
+              globalThis.process?.getBuiltinModule?.("node:async_hooks") ??
+              ((await import(/* @vite-ignore */ "node:async_hooks")) as never);
+            const builtin = new Builtin<string>();
+            return builtin.run(url.search, async () => {
+              await new Promise((resolve) => setTimeout(resolve, 5));
+              return Response.json([builtin.getStore(), Builtin === AsyncLocalStorage]);
+            });
+          }
           case "endless":
             return new Response(
               new ReadableStream({ start: (it) => it.enqueue(new Uint8Array(1)) }),

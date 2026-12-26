@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { transformAsyncFunctions } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage-transform";
@@ -89,10 +90,14 @@ export function serverEnv(environments: Environments): Plugin {
 
 const styles = /\.(css|less|sass|scss|styl|stylus|pcss|postcss)($|\?)/;
 
+/** On the id of a stylesheet of the page. The app can import the same one, which Vite's client then keeps apart. */
+const ofPage = "tanstack-cloudflare-page";
+
 /**
  * CSS that a component imports. On a server that does nothing: the browser's
  * copy of the component adds it to the page. Here Vite would add it to the
- * document as the Worker loads, and to every page.
+ * document as the Worker loads, and to every page. So only a module of the
+ * page itself adds its CSS, like one with the stories of a component.
  */
 export function serverStyles(environments: Environments, sources: string): Plugin {
   const nothing = "\0tanstack-cloudflare:server-style";
@@ -104,20 +109,27 @@ export function serverStyles(environments: Environments, sources: string): Plugi
     configResolved({ root }) {
       directory = `${normalizePath(path.resolve(root, sources))}/`;
     },
-    // In a build it would be a stylesheet of the host, also under another page of the app.
     resolveId: {
       order: "pre",
-      filter: { id: { include: styles, exclude: /\.module\.\w+$|\?/ } },
-      handler(_, importer = "") {
+      filter: { id: { include: styles, exclude: /\?/ } },
+      async handler(id, importer, options) {
+        if (!importer) return;
         const file = fileOf(importer);
-        if (this.environment.mode !== "build") return;
-        if (file.startsWith(directory) || file.includes("/node_modules/")) return nothing;
+        const ofApp = file.startsWith(directory) || file.includes("/node_modules/");
+        if (this.environment.mode === "build") {
+          // It would be a stylesheet of the host, also under another page of the app.
+          return ofApp && !/\.module\.\w+$/.test(id) ? nothing : undefined;
+        }
+        if (ofApp) return;
+        const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
+        // Not one that a plugin makes, which knows it by its id.
+        if (resolved && existsSync(resolved.id)) return `${resolved.id}?${ofPage}`;
       },
     },
     load: { filter: { id: new RegExp(nothing) }, handler: () => "export default undefined;" },
     transform: {
       filter: {
-        id: styles,
+        id: { include: styles, exclude: new RegExp(`\\?${ofPage}$`) },
         code: /__vite__updateStyle\(/,
       },
       handler: (code) => ({

@@ -16,6 +16,12 @@ declare module "virtual:tanstack-cloudflare/files" {
   export const build: { assets: string; styles: string[]; serviceWorker: string } | undefined;
 }
 
+/** The page's side of its WebSocket to the dev server, of the core. */
+declare module "virtual:vitest-plugin-rsc/page-host" {
+  const host: import("@kasperpeulen/vitest-plugin-rsc/internal/page-host").PageHost;
+  export default host;
+}
+
 declare module "virtual:tanstack-cloudflare/main" {
   const main: { fetch(request: Request, env: unknown, ctx: unknown): Promise<Response> };
   export default main;

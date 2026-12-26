@@ -1,3 +1,4 @@
+import * as asyncHooks from "node:async_hooks";
 import { asyncFunctionHooks } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage";
 import { md5 } from "../cloudflare/md5.ts";
 import { WebSocketPair, WebSocketRequestResponsePair } from "../cloudflare/web-sockets.ts";
@@ -121,6 +122,16 @@ registry.fetch = (input, init) => registry.serverFetch(input, init);
 registry.asyncFunctionHooks = asyncFunctionHooks;
 
 Object.assign(globalThis, { WebSocketPair, WebSocketRequestResponsePair });
+
+// As in workerd with `nodejs_compat`. Better Auth asks for `node:async_hooks`
+// this way: a build leaves its `import()` of it to the browser, which fails.
+// With an `env`, as code that finds a `process` reads that without a check.
+type Process = { env: object; getBuiltinModule?(id: string): unknown };
+const { process = { env: {} } } = globalThis as { process?: Process };
+const { getBuiltinModule } = process;
+process.getBuiltinModule = (id) =>
+  /^(node:)?async_hooks$/.test(id) ? asyncHooks : getBuiltinModule?.(id);
+Object.assign(globalThis, { process });
 
 // Web Crypto of a Worker has MD5 too.
 const digest = crypto.subtle.digest.bind(crypto.subtle);
