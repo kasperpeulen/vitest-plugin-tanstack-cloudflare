@@ -6,6 +6,7 @@ import { normalizePath, type Plugin, type PluginOption } from "vite";
 import {
   missingPackages,
   optimizerPlugin,
+  own,
   serverCode,
   serverCodeKey,
   serverEnv,
@@ -19,6 +20,7 @@ import { corePlugins } from "./core.ts";
 import { bundledRouter } from "./dependencies.ts";
 import { elementRequests } from "./element-requests.ts";
 import { resolveSpeedFeatures, type ModeOptions } from "./mode.ts";
+import { relatedTests } from "./related-tests.ts";
 import { staticBuild, type StaticBuild } from "./static-build.ts";
 
 export type { Bindings };
@@ -44,7 +46,6 @@ export type { Mode, SpeedOptions } from "./mode.ts";
 
 const source = import.meta.url.endsWith(".ts");
 const extension = source ? "ts" : "js";
-const own = normalizePath(fileURLToPath(new URL("../", import.meta.url)));
 const local = (file: string) => fileURLToPath(new URL(`../${file}.${extension}`, import.meta.url));
 
 // By its path, as the app does not depend on the core itself. Node.js resolves
@@ -58,13 +59,14 @@ const FILES = "virtual:tanstack-cloudflare/files";
 const MAIN = "virtual:tanstack-cloudflare/main";
 const CLIENT = "virtual:tanstack-cloudflare/client";
 const SERVER_ENTRY = "virtual:tanstack-start-server-entry";
+const CLIENT_ENTRY = "virtual:tanstack-start-client-entry";
 const START_MANIFEST = "tanstack-start-manifest:v";
 const SERVER_FN_RESOLVER = "#tanstack-start-server-fn-resolver";
 
 // What TanStack's compiler has to see, and what this package puts in the place
 // of a module: Vite does not bundle these ahead.
 const startPackages = [
-  "virtual:tanstack-start-client-entry",
+  CLIENT_ENTRY,
   SERVER_ENTRY,
   "@tanstack/react-start",
   "@tanstack/start-client-core",
@@ -95,8 +97,26 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
     webWorkers(environments, local("page/worker")),
     missingPackages(environments),
     bundledRouter(),
+    relatedTests(({ root, publicDir }) => ({
+      entries: [
+        mainOf(options, root),
+        CLIENT_ENTRY,
+        "#tanstack-router-entry",
+        "#tanstack-start-entry",
+      ],
+      files: [
+        ...Object.values(options.d1 ?? {}).flatMap(({ migrations }) =>
+          migrationFiles(path.resolve(root, migrations)),
+        ),
+        ...filesIn(publicDir).map((file) => path.join(publicDir, file)),
+      ],
+    })),
   ];
 }
+
+/** The module of the Worker, as another module can import it. */
+const mainOf = ({ main }: Options, root: string) =>
+  main ? path.resolve(root, main) : SERVER_ENTRY;
 
 /** The directory of the app's sources, as it is in a URL: without `./` or a `/` at the end. */
 const sourcesOf = ({ start }: Options) => path.posix.join(start?.srcDirectory ?? "src", ".");
@@ -209,8 +229,8 @@ function page(options: Options, environments: Environments, build: StaticBuild):
     },
     load(id) {
       if (id === `\0${MAIN}`) {
-        const main = options.main ? path.resolve(root, options.main) : SERVER_ENTRY;
-        return `export * from ${JSON.stringify(main)};\nexport { default } from ${JSON.stringify(main)};`;
+        const main = JSON.stringify(mainOf(options, root));
+        return `export * from ${main};\nexport { default } from ${main};`;
       }
       if (id === `\0${OPTIONS}`) return optionsModule(options, root);
       if (id === `\0${FILES}`)
@@ -245,7 +265,7 @@ function optionsModule(options: Options, root: string): string {
   const migrations = Object.fromEntries(
     Object.entries(options.d1 ?? {}).map(([name, { migrations }]) => [
       name,
-      migrationsIn(path.resolve(root, migrations)),
+      migrationFiles(path.resolve(root, migrations)).map((file) => readFileSync(file, "utf8")),
     ]),
   );
   const value = {
@@ -256,18 +276,29 @@ function optionsModule(options: Options, root: string): string {
   return `export default ${JSON.stringify(value)};`;
 }
 
-/** The statements of the migrations of drizzle-kit or wrangler in `directory`, in order. */
-function migrationsIn(directory: string): string[] {
+/** The migrations of drizzle-kit or wrangler in `directory`, in order. */
+function migrationFiles(directory: string): string[] {
   return readdirSync(directory)
     .sort()
     .flatMap((entry) => {
       const file = path.join(directory, entry);
-      if (entry.endsWith(".sql")) return [readFileSync(file, "utf8")];
+      if (entry.endsWith(".sql")) return [file];
       if (!statSync(file).isDirectory()) return [];
       return readdirSync(file)
         .filter((name) => name === "migration.sql")
-        .map((name) => readFileSync(path.join(file, name), "utf8"));
+        .map((name) => path.join(file, name));
     });
+}
+
+/** The paths of the files in `directory`, from there. */
+function filesIn(directory: string): string[] {
+  if (!existsSync(directory)) return [];
+  return (
+    readdirSync(directory, { recursive: true })
+      .map(String)
+      // Not the directories: the app can have a page at the same path.
+      .filter((file) => statSync(path.join(directory, file), { throwIfNoEntry: false })?.isFile())
+  );
 }
 
 function filesModule(
@@ -275,12 +306,9 @@ function filesModule(
   sources: string,
   { pageInfo }: StaticBuild,
 ): string {
-  const files = existsSync(directory) ? readdirSync(directory, { recursive: true }) : [];
-  const paths = files
-    .map(String)
-    // Not the directories: the app can have a page at the same path.
-    .filter((file) => statSync(path.join(directory, file), { throwIfNoEntry: false })?.isFile())
-    .map((file) => path.posix.join(command === "build" ? base : "/", normalizePath(file)));
+  const paths = filesIn(directory).map((file) =>
+    path.posix.join(command === "build" ? base : "/", normalizePath(file)),
+  );
   return `export const publicFiles = ${JSON.stringify(paths)};
 export const sources = ${JSON.stringify(sources)};
 export const build = ${JSON.stringify(pageInfo())};`;

@@ -55,6 +55,7 @@ export default defineConfig({
       tab("fidelity", ["conformance/*.test.ts", "behavior/*.test.ts"]),
       tab("fast", ["behavior/*.test.ts"]),
       tab("fidelity", ["conformance/*.test.ts", "behavior/*.test.ts"], "webkit"),
+      { root: file("."), test: { name: "plugin", include: ["plugin/*.test.ts"] } },
       {
         root: file("."),
         test: { name: "static", include: ["static/*.test.ts"], testTimeout: 15_000 },

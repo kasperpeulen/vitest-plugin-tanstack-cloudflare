@@ -21,6 +21,8 @@ export interface Registry {
   asyncFunctionHooks: unknown;
   speedFeatures: SpeedFeatures;
   page: OpenPage | undefined;
+  /** Loads the fonts of the CSS that is there, before the app renders. Only with screenshots. */
+  loadFonts?: () => Promise<void>;
 }
 
 export const registryGlobal = "__tanstack_cloudflare__";

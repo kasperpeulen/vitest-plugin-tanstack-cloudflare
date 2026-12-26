@@ -20,6 +20,14 @@ const localBrowser: Plugin = {
   },
 };
 
+/** Fonts that are there later than the CSS that has them, as over a network. */
+const slowFonts: Plugin = {
+  name: "slow-fonts",
+  configureServer({ middlewares }) {
+    middlewares.use(({ url }, _, next) => void setTimeout(next, url?.includes(".ttf") ? 200 : 0));
+  },
+};
+
 export default defineConfig({
   root: file("../app"),
   // Next to the runs of test/vitest.config.ts, which have other plugins.
@@ -32,6 +40,7 @@ export default defineConfig({
       r2: ["MEDIA"],
     }),
     directory === "clock" ? [] : [screenshots(), localBrowser],
+    directory === "fonts" ? slowFonts : [],
   ],
   test: {
     dir: file(directory),

@@ -32,7 +32,7 @@ export interface SpeedOptions {
 export type SpeedFeatures = Required<SpeedOptions>;
 
 export type ModeOptions = SpeedOptions & {
-  /** Default: the environment variable `TANSTACK_CLOUDFLARE_MODE`, else `"fidelity"`. */
+  /** The environment variable `TANSTACK_CLOUDFLARE_MODE` wins from it. Default: `"fidelity"`. */
   mode?: Mode;
 };
 
@@ -40,7 +40,7 @@ export function resolveSpeedFeatures(
   options: ModeOptions,
   env: Record<string, string | undefined>,
 ): SpeedFeatures {
-  const mode = options.mode ?? (env.TANSTACK_CLOUDFLARE_MODE || "fidelity");
+  const mode = env.TANSTACK_CLOUDFLARE_MODE || options.mode || "fidelity";
   if (mode !== "fast" && mode !== "fidelity") {
     throw new Error(
       `vitest-plugin-tanstack-cloudflare: the mode is "fidelity" or "fast", not ${JSON.stringify(mode)}.`,

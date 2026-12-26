@@ -6,7 +6,11 @@ import { registry } from "../page/registry.ts";
 // `hydrate()`. Start sets the app up as always; in a page without HTML of the
 // server there is nothing to hydrate, so the router loads the page itself.
 export async function hydrate(router: AnyRouter): Promise<void> {
-  if (registry.page?.hydrates !== false) return startsHydrate(router);
-  router.ssr = { manifest: { routes: {} } };
-  await router.load();
+  if (registry.page?.hydrates !== false) await startsHydrate(router);
+  else {
+    router.ssr = { manifest: { routes: {} } };
+    await router.load();
+  }
+  // The modules of the page have loaded, and with them the CSS that they import.
+  await registry.loadFonts?.();
 }
