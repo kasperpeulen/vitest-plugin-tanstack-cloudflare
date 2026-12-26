@@ -112,8 +112,11 @@ class ServerResponse extends NativeResponse {
 
 registry.Request = ServerRequest;
 registry.Response = ServerResponse;
-// A module of the server can keep `fetch` as it loads, which can be before
-// browser-context.ts has.
+// A module of the server can keep `fetch` as it loads, before browser-context.ts
+// is there. Calling it that early is an error in workerd too.
+registry.serverFetch ??= async () => {
+  throw new Error("Disallowed operation called within global scope: fetch() as a module loads.");
+};
 registry.fetch = (input, init) => registry.serverFetch(input, init);
 registry.asyncFunctionHooks = asyncFunctionHooks;
 

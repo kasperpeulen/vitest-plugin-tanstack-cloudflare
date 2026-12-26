@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { page } from "vitest/browser";
+import { renderServer } from "vitest-plugin-tanstack-cloudflare/test";
 import { RateLimit } from "../../src/cloudflare/rate-limit.ts";
 
 test("finds an element that a fake timer adds", async () => {
@@ -21,4 +22,21 @@ test("starts the period of a rate limit with the first call, not by the clock", 
   vi.advanceTimersByTime(60_000);
   expect(await limit()).toBe(true);
   vi.useRealTimers();
+});
+
+test("sets the time of a page, whose loader returns dates", async () => {
+  const before = new Date();
+  vi.setSystemTime("2026-01-02T03:04:05.000Z");
+  expect(new Date().toISOString()).toBe("2026-01-02T03:04:05.000Z");
+  expect(Date.now()).toBe(Date.UTC(2026, 0, 2, 3, 4, 5));
+  expect(Date()).toContain("2026");
+  for (const date of [before, new Date(), new Date(0), structuredClone(before)]) {
+    expect(date).toBeInstanceOf(Date);
+    expect(date.constructor).toBe(Date);
+  }
+  await renderServer({ url: "/styled" });
+  expect(document.querySelector("time")!.textContent).toBe("2026-01-02T03:04:05.000Z");
+  vi.useRealTimers();
+  expect(Math.abs(Date.now() - before.getTime())).toBeLessThan(60_000);
+  expect(new Date().constructor).toBe(Date);
 });

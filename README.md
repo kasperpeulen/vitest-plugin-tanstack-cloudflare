@@ -22,7 +22,8 @@ This is a real request to your Worker, real SQL, HTML of the server that React h
 
 > [!WARNING]
 > Experimental, and not on npm yet. Install the latest commit of `main`:
-> `pnpm add -D https://pkg.pr.new/kasperpeulen/vitest-plugin-tanstack-cloudflare@main`
+> `pnpm add -D https://pkg.pr.new/kasperpeulen/vitest-plugin-tanstack-cloudflare@main`,
+> or that of any other one with its hash in place of `main`.
 
 ## How fast
 
@@ -30,19 +31,19 @@ The 500 tests of [`examples/notes`](examples/notes), an app with accounts and no
 
 |                                                | 500 tests | per test | with one worker |
 | ---------------------------------------------- | --------: | -------: | --------------: |
-| Fast mode                                      | **5.9 s** |    12 ms |          12.1 s |
-| Fidelity mode, with SSR and hydration          | **6.8 s** |    14 ms |          14.5 s |
-| Fast mode, and 1000 screenshots                |    10.5 s |    21 ms |                 |
-| Fidelity mode, and 1000 screenshots            |    11.2 s |    22 ms |                 |
-| Playwright, with the built Worker in `workerd` |    57.9 s |   116 ms |                 |
+| Fast mode                                      | **5.3 s** |    11 ms |          12.4 s |
+| Fidelity mode, with SSR and hydration          | **6.1 s** |    12 ms |          13.9 s |
+| Fast mode, and 1000 screenshots                |    10.0 s |    20 ms |                 |
+| Fidelity mode, and 1000 screenshots            |    10.4 s |    21 ms |                 |
+| Playwright, with the built Worker in `workerd` |    58.2 s |   116 ms |                 |
 
-Medians of five rounds, in which each took its turn. The slowest and the fastest run of a row are at most 6% apart. All have 8 workers, half of the threads. The time per test is the total divided by 500: with one worker, a test takes 24 ms in fast mode.
+Medians of five rounds, in which each took its turn. The slowest and the fastest run of a row are at most 12% apart. All have 8 workers, half of the threads. The time per test is the total divided by 500: with one worker, a test takes 25 ms in fast mode.
 
 The [tests of Playwright](examples/notes/tests/playwright) do the same, one for one. They share one Worker and one database, so each signs up people of its own.
 
 Measure it on your own computer, from `examples/notes`: `node benchmark.mjs 5`.
 
-The same 500 tests exist for Next.js, for the plugin that this one comes from, [`@kasperpeulen/vitest-plugin-rsc`](https://www.npmjs.com/package/@kasperpeulen/vitest-plugin-rsc). In turn on the same computer, in fast mode with 6 tabs, and by the `Duration` that Vitest prints, those took 7.0 s where these took 5.3 s, and 16.5 s where these took 14.5 s with the screenshots of both in one local Chromium. Next.js does more for a page than TanStack Start, so this compares more than the plugins.
+The same 500 tests exist for Next.js, for the plugin that this one comes from, [`@kasperpeulen/vitest-plugin-rsc`](https://www.npmjs.com/package/@kasperpeulen/vitest-plugin-rsc). In turn on the same computer, in fast mode with 6 tabs, and by the `Duration` that Vitest prints, those took 7.7 s where these took 4.8 s, and 17.6 s where these took 15.3 s with the screenshots of both in one local Chromium. Next.js does more for a page than TanStack Start, so this compares more than the plugins.
 
 ## Set up
 
@@ -72,7 +73,7 @@ export default defineConfig({
 });
 ```
 
-Run it as `NODE_COMPILE_CACHE=node_modules/.cache/node vitest`: Node.js then keeps the compiled code of Vitest and Vite, and every start takes 0.1 s less.
+Run it as `NODE_COMPILE_CACHE=node_modules/.cache/node vitest`: Node.js then keeps the compiled code of Vitest and Vite, and every start after the first takes 0.1 s less.
 
 [`examples/notes`](examples/notes) is an app with accounts, notes and 500 tests.
 

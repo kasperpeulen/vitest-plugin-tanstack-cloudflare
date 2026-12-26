@@ -1,8 +1,9 @@
 // What the tab and the dev server agree on for the requests of elements.
 
 export const streamPath = "/__tanstack_cloudflare/requests";
-/** What the tab answers, over its WebSocket: a browser has six connections, and the elements that
- * wait can have them all. */
+/** Where the browser asks again for what it still waits for. */
+export const waitPath = "/__tanstack_cloudflare/wait";
+/** What the tab answers, over its WebSocket: the elements that wait can have every connection. */
 export const answerEvent = "tanstack-cloudflare:answer";
 export type ElementAnswer = {
   tab: string;

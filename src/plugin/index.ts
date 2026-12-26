@@ -15,7 +15,7 @@ import type { Bindings } from "../cloudflare/bindings.ts";
 import { APP, renameEnvironments, SERVER } from "./environments.ts";
 import { cachedStyles } from "./cached-styles.ts";
 import { corePlugins } from "./core.ts";
-import { bundledRouter, dependencySourceMaps } from "./dependencies.ts";
+import { bundledRouter } from "./dependencies.ts";
 import { elementRequests } from "./element-requests.ts";
 import { resolveSpeedFeatures, type ModeOptions } from "./mode.ts";
 
@@ -82,13 +82,17 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
     serverStyles(),
     serverCode(),
     missingPackages(),
-    dependencySourceMaps(),
     bundledRouter(),
   ];
 }
 
 /** The directory of the app's sources, as it is in a URL: without `./` or a `/` at the end. */
 const sourcesOf = ({ start }: Options) => path.posix.join(start?.srcDirectory ?? "src", ".");
+
+type TestOptions = {
+  setupFiles?: string | string[];
+  browser?: { dependencySourcemaps?: boolean };
+};
 
 function page(options: Options): Plugin {
   let root = process.cwd();
@@ -103,7 +107,7 @@ function page(options: Options): Plugin {
       const sources = `${sourcesOf(options)}/**/*.{ts,tsx,js,jsx}`;
       // Before those of the project: their hooks after a test, which run in
       // reverse, still have its page.
-      const test = ((config as { test?: { setupFiles?: string | string[] } }).test ??= {});
+      const test = ((config as { test?: TestOptions }).test ??= {});
       test.setupFiles = [local("page/setup"), ...[test.setupFiles ?? []].flat()];
       const alias = {
         "node:async_hooks": asyncHooks,
@@ -120,6 +124,8 @@ function page(options: Options): Plugin {
         test: {
           browser: {
             testerHtmlPath: fileURLToPath(new URL("../page/tester.html", import.meta.url)),
+            // They are most of what a tab loads: 3 MB for SQLite alone.
+            dependencySourcemaps: test.browser?.dependencySourcemaps ?? false,
           },
         },
         environments: {
@@ -250,13 +256,12 @@ function migrationsIn(directory: string): string[] {
 }
 
 function filesModule(directory: string, sources: string): string {
-  // Not the directories: the app can have a page at the same path.
-  const files = existsSync(directory)
-    ? readdirSync(directory, { recursive: true, withFileTypes: true }).filter((it) => it.isFile())
-    : [];
-  const paths = files.map((file) => {
-    return `/${normalizePath(path.relative(directory, path.join(file.parentPath, file.name)))}`;
-  });
+  const files = existsSync(directory) ? readdirSync(directory, { recursive: true }) : [];
+  const paths = files
+    .map(String)
+    // Not the directories: the app can have a page at the same path.
+    .filter((file) => statSync(path.join(directory, file), { throwIfNoEntry: false })?.isFile())
+    .map((file) => `/${normalizePath(file)}`);
   return `export const publicFiles = ${JSON.stringify(paths)};
 export const sources = ${JSON.stringify(sources)};`;
 }

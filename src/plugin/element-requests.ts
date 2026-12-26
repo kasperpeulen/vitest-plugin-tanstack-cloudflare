@@ -9,6 +9,7 @@ import {
   isOfDevServer,
   streamPath,
   tabCookie,
+  waitPath,
 } from "../page/element-protocol.ts";
 
 // The requests that no `fetch` makes: an `<img>`, a `<video>`, a background of
@@ -18,10 +19,45 @@ import {
 
 const elements = new Set(["image", "video", "audio", "track", "font", "object", "embed"]);
 
+type Waiting = {
+  tab: string;
+  /** The connection that waits, unless the browser is about to ask again. */
+  response?: ServerResponse;
+  /** What the tab answered. */
+  answer?: (response: ServerResponse) => void;
+};
+
+// A browser has six connections, and the elements of a page can take them all.
+// The Worker answers them one by one, and can need one itself, for a module it
+// has not loaded yet. So after this many milliseconds an element gives its
+// connection back, and gets in line again. A browser does that 20 times.
+const turn = 500;
+
 export function elementRequests(sources: string): Plugin {
   const tabs = new Map<string, ServerResponse>();
-  const waiting = new Map<string, { tab: string; answer: ServerResponse }>();
+  const waiting = new Map<string, Waiting>();
   let last = 0;
+
+  /** Answers `id` on this connection, when the tab has, or lets the browser ask again. */
+  function wait(id: string, response: ServerResponse) {
+    const asked = waiting.get(id);
+    if (!asked) return void response.writeHead(504).end();
+    if (asked.answer) {
+      waiting.delete(id);
+      return asked.answer(response);
+    }
+    asked.response = response;
+    const timer = setTimeout(() => {
+      asked.response = undefined;
+      const location = `${waitPath}?id=${id}`;
+      response.writeHead(307, { location, "cache-control": "no-store" }).end();
+    }, turn);
+    response.on("close", () => {
+      clearTimeout(timer);
+      if (asked.response === response) waiting.delete(id);
+    });
+  }
+
   return {
     name: "tanstack-cloudflare:element-requests",
     enforce: "pre",
@@ -33,11 +69,14 @@ export function elementRequests(sources: string): Plugin {
       answerPage(server, answerEvent, ({ tab, of, status, headers, body }: ElementAnswer) => {
         const asked = waiting.get(of);
         if (asked?.tab !== tab) return;
-        waiting.delete(of);
         // Another test can have something else at the same URL: see `forgetElements()` too.
-        asked.answer
-          .writeHead(status, { ...headers, "cache-control": "no-store" })
-          .end(Buffer.from(body, "base64"));
+        asked.answer = (response) =>
+          void response
+            .writeHead(status, { ...headers, "cache-control": "no-store" })
+            .end(Buffer.from(body, "base64"));
+        if (!asked.response) return;
+        waiting.delete(of);
+        asked.answer(asked.response);
       });
       server.middlewares.use((request: IncomingMessage, response: ServerResponse, next) => {
         const url = new URL(request.url ?? "/", "http://dev.server");
@@ -47,10 +86,15 @@ export function elementRequests(sources: string): Plugin {
           tabs.set(tab, response);
           response.on("close", () => {
             if (tabs.get(tab) === response) tabs.delete(tab);
-            for (const of of waiting.values()) if (of.tab === tab) of.answer.writeHead(504).end();
+            for (const [id, asked] of waiting) {
+              if (asked.tab !== tab) continue;
+              waiting.delete(id);
+              asked.response?.writeHead(504).end();
+            }
           });
           return;
         }
+        if (url.pathname === waitPath) return wait(url.searchParams.get("id")!, response);
         const { cookie = "", "sec-fetch-dest": destination, range } = request.headers;
         const [tab = "", context] =
           new RegExp(`${tabCookie}=([^;]+)`).exec(cookie)?.[1]!.split(".") ?? [];
@@ -58,8 +102,8 @@ export function elementRequests(sources: string): Plugin {
         if (!stream || !elements.has(String(destination))) return next();
         if (isOfDevServer(url.pathname, sources) || isPublic(url.pathname)) return next();
         const id = String(++last);
-        waiting.set(id, { tab, answer: response });
-        response.on("close", () => waiting.delete(id));
+        waiting.set(id, { tab });
+        wait(id, response);
         const accept = request.headers.accept ?? "*/*";
         const headers = { accept, ...(range && { range }), "sec-fetch-dest": destination };
         stream.write(

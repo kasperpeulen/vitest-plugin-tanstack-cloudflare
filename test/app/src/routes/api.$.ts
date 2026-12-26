@@ -54,6 +54,9 @@ export const Route = createFileRoute("/api/$")({
             return new Response(
               new ReadableStream({ start: (it) => it.enqueue(new Uint8Array(1)) }),
             );
+          case "lazy":
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            return new Response((await import("../lazy.ts")).default);
           case "directory":
             return new Response("the page");
           case "to-public":

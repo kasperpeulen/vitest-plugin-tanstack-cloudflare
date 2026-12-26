@@ -1,36 +1,25 @@
 import type { Plugin } from "vite";
 import { APP, SERVER } from "./environments.ts";
 
-/**
- * No source map for the packages that Vite serves file by file. It would make
- * one for each file and put it in the response: 3 MB for that of SQLite, for
- * every tab. After `rsc:dependency-source-map` of the core, for `react_client`.
- */
-export function dependencySourceMaps(): Plugin {
-  return {
-    name: "tanstack-cloudflare:dependency-source-maps",
-    enforce: "pre",
-    applyToEnvironment: ({ name }) => name === SERVER,
-    transform: {
-      filter: { id: /\/node_modules\// },
-      handler: (code) => ({ code, map: { mappings: "" } }),
-    },
-  };
-}
-
-const router = "@tanstack/react-start > @tanstack/react-router";
-const core = `${router} > @tanstack/router-core`;
-// Every entry that TanStack Start imports. One that is missing here would be a
-// second copy of the router, next to the bundle.
+const start = "@tanstack/react-start";
+const core = `${start} > @tanstack/start-client-core > @tanstack/router-core`;
+// Every entry that TanStack Start imports, from where it does: one that is
+// missing here would be a second copy, next to the bundle. The router itself is
+// always the app's, by the `dedupe` of TanStack Start's plugin.
 const routerEntries = [
-  router,
+  "@tanstack/react-router",
   core,
   `${core}/isServer`,
   `${core}/ssr/client`,
-  `${core} > @tanstack/history`,
-  `${core} > seroval`,
+  `${start} > @tanstack/start-client-core > seroval`,
 ];
-const serverEntries = [`${router}/ssr/server`, `${core}/ssr/server`, `${core} > cookie-es`];
+const serverEntries = [
+  "@tanstack/react-router/ssr/server",
+  `${core}/ssr/server`,
+  ...["@tanstack/history", "seroval", "cookie-es"].map(
+    (name) => `${start} > @tanstack/start-server-core > ${name}`,
+  ),
+];
 
 /**
  * TanStack Router as one bundle, with what only it needs, in place of 110

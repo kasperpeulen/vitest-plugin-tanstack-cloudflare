@@ -83,15 +83,26 @@ test.for([30, 60])("has the Worker answer an <img>, by the cookie width=%i", asy
   expect(document.cookie).not.toContain("photo=seen");
 });
 
+const images = (path: string) =>
+  Array.from({ length: 20 }, (_, i) => {
+    const image = document.body.appendChild(new Image());
+    image.src = `${path}?${i}`;
+    return image;
+  });
+
 // A browser has six connections for them.
 test("has the Worker answer more images at once than a browser has connections", async () => {
   await renderServer({ url: "/" });
-  const images = Array.from({ length: 20 }, (_, i) => {
-    const image = document.body.appendChild(new Image());
-    image.src = `/api/photo?${i}`;
-    return image;
-  });
-  await expect.poll(() => images.every(({ naturalWidth }) => naturalWidth === 20)).toBe(true);
+  const all = images("/api/photo");
+  await expect.poll(() => all.every(({ naturalWidth }) => naturalWidth === 20)).toBe(true);
+});
+
+test("leaves the Worker a connection for a module, while images wait for it", async () => {
+  await renderServer({ url: "/" });
+  const response = handleRequest("/api/lazy");
+  const all = images("/api/photo");
+  expect(await (await response).text()).toBe("lazy");
+  await expect.poll(() => all.every(({ naturalWidth }) => naturalWidth === 20)).toBe(true);
 });
 
 test("asks again for an <img> on the next page", async () => {
@@ -136,7 +147,7 @@ test("shows a file of public/ in an <img>, which the Worker does not have", asyn
   await expect.poll(() => image.naturalWidth).toBe(20);
 });
 
-test("has one copy of TanStack Router: the bundle, and no file next to it", () => {
+test("has one copy of TanStack Router in the Worker: the bundle, and no file next to it", () => {
   const files = performance.getEntriesByType("resource").map(({ name }) => name);
   expect(files.filter((file) => /react-router/.test(file))).not.toEqual([]);
   const separate = /node_modules\/(@tanstack\/(react-router|router-core|history)|seroval)\/dist/;
