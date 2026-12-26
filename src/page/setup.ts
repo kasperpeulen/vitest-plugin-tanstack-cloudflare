@@ -51,7 +51,7 @@ const [
 // In the setup file, so that its first load does not count for a test's timeout.
 await loadWorker();
 restoreBindings();
-if (isFirstFile) answerElements();
+if (isFirstFile) await answerElements();
 // A change of a file reached the dev server on a connection of Vitest's own.
 page.forgetHeardVersions();
 

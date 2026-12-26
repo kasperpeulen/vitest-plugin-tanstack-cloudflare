@@ -1,38 +1,56 @@
 /// <reference path="./virtual.d.ts" />
 import { build } from "virtual:tanstack-cloudflare/files";
+import pageHost from "virtual:vitest-plugin-rsc/page-host";
 import { askDevServer } from "@kasperpeulen/vitest-plugin-rsc/internal/utils";
 import { isAppUrl, sendRequest } from "./app-requests.ts";
 import { elementAnswered } from "./answered-elements.ts";
 import { currentContext, tab } from "./browser-context.ts";
-import { answerEvent, type ElementAnswer, streamPath } from "./element-protocol.ts";
+import {
+  answerEvent,
+  type ElementAnswer,
+  type ElementRequest,
+  joinEvent,
+  requestEvent,
+} from "./element-protocol.ts";
 import { registry } from "./registry.ts";
 
 // The app's Worker answers the requests that no `fetch` makes, like those of an
 // `<img>`, which the dev server passes on: see src/plugin/element-requests.ts. In a
 // static build a Service Worker does: see service-worker.js.
 
-type ElementRequest = { id: string; context: string; url: string; headers: Record<string, string> };
+// A test's own timers may be fake.
+const { setTimeout } = globalThis;
+const rejoinDelay = 1000;
 
 /** Once per tab. Resolves when the first page can ask. */
 export async function answerElements(): Promise<void> {
   if (build) await answerServiceWorker(build.serviceWorker);
-  else answerDevServer();
+  else await answerDevServer();
 }
 
-function answerDevServer(): void {
-  const stream = new EventSource(`${streamPath}?tab=${tab}`);
-  stream.onmessage = async ({ data }: MessageEvent<string>) => {
-    const { id, context, url, headers } = JSON.parse(data) as ElementRequest;
-    elementAnswered(url);
-    const response = await answer(new URL(url, window.location.origin), headers, context);
-    await askDevServer(answerEvent, {
-      tab,
-      of: id,
-      status: response.status,
-      headers: headersOf(response),
-      body: new Uint8Array(await response.arrayBuffer()).toBase64(),
-    } satisfies ElementAnswer);
-  };
+async function answerDevServer(): Promise<void> {
+  const join = () => askDevServer(joinEvent, { tab });
+  pageHost.listen?.({
+    heard(event, data) {
+      if (event === requestEvent) void answerElement(data as ElementRequest);
+    },
+    // The connection closed, and the dev server forgot this tab. When it is
+    // still gone by then, that closes another one, and so comes here again.
+    missed: () => void setTimeout(() => join().catch(() => {}), rejoinDelay),
+  });
+  await join();
+}
+
+async function answerElement({ id, context, url, headers }: ElementRequest): Promise<void> {
+  elementAnswered(url);
+  const response = await answer(new URL(url, window.location.origin), headers, context);
+  await askDevServer(answerEvent, {
+    tab,
+    of: id,
+    status: response.status,
+    headers: headersOf(response),
+    body: new Uint8Array(await response.arrayBuffer()).toBase64(),
+  } satisfies ElementAnswer);
 }
 
 function headersOf({ headers }: Response): Record<string, string> {
@@ -45,7 +63,6 @@ function headersOf({ headers }: Response): Record<string, string> {
   return sent;
 }
 
-const { setTimeout } = globalThis;
 /** How long the first page waits for the Service Worker: a browser can keep it from a page, after a hard reload. */
 const controlTimeout = 5000;
 

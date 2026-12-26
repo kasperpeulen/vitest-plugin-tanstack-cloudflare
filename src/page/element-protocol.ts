@@ -1,6 +1,18 @@
 // What the tab and the dev server agree on for the requests of elements.
 
-export const streamPath = "/__tanstack_cloudflare/requests";
+// Over the WebSocket of the tab. A stream of HTTP would take one of the six
+// connections of the browser, for each frame.
+
+/** With which the tab says that it answers. */
+export const joinEvent = "tanstack-cloudflare:join";
+/** What the dev server asks the tab there. */
+export const requestEvent = "tanstack-cloudflare:request";
+export type ElementRequest = {
+  id: string;
+  context?: string;
+  url: string;
+  headers: Record<string, string>;
+};
 /** Where the browser asks again for what it still waits for. */
 export const waitPath = "/__tanstack_cloudflare/wait";
 /** What the tab answers, over its WebSocket: the elements that wait can have every connection. */

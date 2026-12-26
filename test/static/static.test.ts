@@ -1,31 +1,17 @@
 import { fileURLToPath } from "node:url";
-import { chromium, webkit, type Browser, type Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import { createBuilder, preview, type PreviewServer } from "vite";
 import { afterAll, beforeAll, describe, expect, test as base } from "vitest";
+import { browsers, hasCssOfComponent } from "./pages.ts";
 
 // A page that runs the app, built to files and served as files: by Vite's own
 // build, and by a host that builds its pages itself, as Turbobook does.
 
-declare global {
-  var story: {
-    /** The HTML of the server. */
-    opened: Promise<string>;
-    /** Opens another one in the same document. */
-    open(url: string, width: string): Promise<string>;
-    handleRequest(url: string, init?: RequestInit): Promise<Response>;
-  };
-}
-
 const configFile = fileURLToPath(new URL("vite.config.ts", import.meta.url));
-/** A server of Playwright for a system that has no WebKit: `playwright run-server`. */
-const server = process.env.WEBKIT_SERVER;
-const browsers = {
-  chromium: () => chromium.launch(),
-  webkit: () => (server ? webkit.connect(server) : webkit.launch()),
-};
 
 describe.each(["production", "host"])("built in mode %s", (mode) => {
   let files: PreviewServer;
+  let origin: string;
   beforeAll(async () => {
     const builder = await createBuilder({ configFile, mode, logLevel: "error" });
     await builder.buildApp();
@@ -39,6 +25,8 @@ describe.each(["production", "host"])("built in mode %s", (mode) => {
       logLevel: "error",
       preview: { port: 0 },
     });
+    const { port } = files.httpServer.address() as { port: number };
+    origin = `http://localhost:${port}`;
   });
   afterAll(() => files.close());
 
@@ -63,9 +51,8 @@ describe.each(["production", "host"])("built in mode %s", (mode) => {
             if (message.type() !== "log")
               errors.push(`${message.text()} ${message.location().url}`);
           });
-          const { port } = files.httpServer.address() as { port: number };
           const query = new URLSearchParams({ url, width: String(width) });
-          await page.goto(`http://localhost:${port}/story.html?${query}`);
+          await page.goto(`${origin}/story.html?${query}`);
           await page.waitForFunction(() => globalThis.story?.opened);
           return page;
         });
@@ -112,6 +99,22 @@ describe.each(["production", "host"])("built in mode %s", (mode) => {
       await box.waitFor();
       expect(await rootCss()).toBe("loaded");
       expect(await box.evaluate((it) => getComputedStyle(it).width)).toBe("123px");
+    });
+
+    test("has the CSS that the page imports itself, except in the app", async () => {
+      const page = await browser.newPage();
+      await page.goto(`${origin}/component.html`);
+      await hasCssOfComponent(page);
+      await page.close();
+    });
+
+    test("has what nodejs_compat has of node:async_hooks", async ({ open, expect }) => {
+      const page = await open("/");
+      const answer = await page.evaluate(async () => {
+        const response = await story.handleRequest("/api/builtin?kept");
+        return response.json() as Promise<unknown>;
+      });
+      expect(answer).toEqual(["?kept", true]);
     });
 
     test("has the Worker answer an <img>, and not a file of the build", async ({

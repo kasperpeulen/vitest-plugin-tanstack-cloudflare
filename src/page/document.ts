@@ -48,15 +48,16 @@ export function restoreUrl(): void {
 // What the browser code of a kept app added to the `<head>`: its CSS. It stays as its pages are left, until the app is.
 const keptNodes = new Set<ChildNode>();
 
-const staysDuringPage = (node: Node) =>
-  node instanceof HTMLScriptElement || node instanceof HTMLStyleElement;
-
 // The CSS that a module of the app imports is in a `<style>` that Vite's client
 // adds as the module evaluates, so it is the page's, or the kept app's. The
 // client removes it, or it would not add it again.
 type ViteClient = { removeStyle(id: string): void };
 const isViteStyle = (node: Node) =>
   node instanceof HTMLStyleElement && node.hasAttribute("data-vite-dev-id");
+
+// Not the CSS that a module of the document's own imports: a page of the app does not have it.
+const staysDuringPage = (node: Node) =>
+  node instanceof HTMLScriptElement || (node instanceof HTMLStyleElement && !isViteStyle(node));
 
 function removeNode(node: ChildNode): void {
   const { __vitest_plugin_rsc_vite_client__: client } = globalThis as {
