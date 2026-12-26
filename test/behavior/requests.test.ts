@@ -22,6 +22,21 @@ test("sends what a browser sends", async () => {
   });
 });
 
+test("asks for a WebSocket with the headers of a browser", async () => {
+  await renderServer({ url: "/", headers: { cookie: "a=1", "x-test": "yes" } });
+  const socket = new WebSocket("/api/socket");
+  const { data } = await new Promise<MessageEvent<string>>((resolve, reject) => {
+    socket.onmessage = resolve;
+    socket.onerror = reject;
+  });
+  expect(JSON.parse(data)).toMatchObject({
+    host: location.host,
+    origin: location.origin,
+    cookie: "a=1",
+    "x-test": "yes",
+  });
+});
+
 test("answers with redirects, and all of their cookies", async () => {
   const response = await handleRequest("/api/leave", { redirect: "manual" });
   expect(response.status).toBe(302);
