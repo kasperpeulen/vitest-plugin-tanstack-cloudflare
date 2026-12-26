@@ -89,7 +89,7 @@ Run it as `NODE_COMPILE_CACHE=node_modules/.cache/node vitest`: Node.js then kee
 | `workflows`         | The same for workflows                                                                                               |
 | `vars`              | Variables and secrets                                                                                                |
 | `start`             | The options of `tanstackStart()`                                                                                     |
-| `mode`              | [`"fidelity"` or `"fast"`](#two-modes)                                                                               |
+| `mode`              | [`"fidelity"` or `"fast"`](#two-modes). The environment variable `TANSTACK_CLOUDFLARE_MODE` wins                     |
 | `serverEnvironment` | For a [static build](#without-vitest-and-as-a-static-build): the Vite environment of your pages. Default: `"client"` |
 
 For any other binding, use a fake. Put it in a setup file, with a [`snapshot()`](#in-a-test) after it: `env.IMAGES = …; snapshot();`.
@@ -115,11 +115,20 @@ From `vitest-plugin-tanstack-cloudflare/test`:
 | Server functions, loaders, API routes, cookies     | ✓                       | ✓                         |
 | The Worker answers the request for the page itself | ✓                       | with `ssr: true`          |
 | HTML of the server, and its hydration              | ✓                       | with `ssr: true`          |
-| Modules of the app's browser code                  | fresh for every page    | shared within a test file |
+| Modules of the app's browser code, and its CSS     | fresh for every page    | shared within a test file |
 
-Set it with `mode`, or with `TANSTACK_CLOUDFLARE_MODE=fast vitest`. Use fast mode while you work, and fidelity mode in CI. Only there you see a hydration error, or a redirect that your Worker makes before the router starts. In both modes React and your app are production builds.
+Set it with `mode`, or with the environment variable `TANSTACK_CLOUDFLARE_MODE`, which wins. So a project can have `mode: "fast"` in its config for while you work, and run `TANSTACK_CLOUDFLARE_MODE=fidelity vitest run` in CI. Only there you see a hydration error, or a redirect that your Worker makes before the router starts. In both modes React and your app are production builds.
+
+> [!IMPORTANT]
+> In fast mode there is no HTML of the server, so a test of that HTML, like of an `og:image` or another `<meta>` for who shares the page, sees what the browser made of it, and can pass while the server has it wrong. Ask for the HTML in such a test: open the page with `renderServer({ url, ssr: true })`, or read what the Worker sends with `await (await handleRequest(url)).text()`. Both work in both modes.
 
 `expect.element()`, `expect.poll()` and the locators look again as soon as the document changes, where Vitest waits 50 ms, or up to half a second for a locator. `watchDom: false` turns that off.
+
+### Only the tests of a change
+
+`vitest --changed` and `vitest related` run every test file of the project when something of the app changed: a file in `src/` or `public/`, a migration, or a module elsewhere that the app imports. A tab loads the whole app, and a test can go to any page. Of a change of a test, or of what only tests import, they run the test files that import it.
+
+They miss what is not a file of the app, or not anymore: what is outside of `src/` and only a Web Worker, a stylesheet or a plugin of Vite reads, a new version of a package in the lockfile, or a file that is gone when no other file changed with it. Have CI run all tests.
 
 ## Screenshots
 
@@ -139,7 +148,7 @@ One pixel that differs fails the test, and that works because every machine rend
 - Chromium runs in Playwright's `linux/amd64` image, one for each tab, pinned by its digest. The first run starts the container, and it stays up for the next. You need Docker, `playwright` 1.66.0 like the image, and on a Mac [host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop) on. The container gets a copy of your `playwright-core`, so with Yarn Plug'n'Play, run `yarn unplug playwright-core -R`.
 - Flags of Chromium turn off what depends on the CPU or on the frame before.
 - A capture waits for fonts, images and the page's own reaction to its size, and for nothing else. So end a test with an assertion on what the page shows, and not on its URL.
-- A font with `font-display: optional` gets `swap`: otherwise it only shows if it is there within 100 ms.
+- A page that a test opens renders once all fonts of its CSS have loaded. So what measures its text measures the same font in any order of the tests. A font that takes more than 5 seconds fails the test. This is not for a page that the test goes to from there, with CSS of its own. And `font-display: optional` becomes `swap`: otherwise a font only shows if it is there within 100 ms.
 
 At its end a run says how many screenshots it compared. It fails when all tests of a file passed and one of its screenshots was not compared, or when the test file of a screenshot is gone. So a green run has looked at all of them, and a renamed test leaves none behind: delete those yourself. A test file with a test that was skipped, as with `-t`, is not checked for this.
 

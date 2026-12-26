@@ -1,4 +1,4 @@
-import ReactDOMClient, { type Root } from "react-dom/client";
+import ReactDOMClient, { type Root, type RootOptions } from "react-dom/client";
 import { recordListeners, type Leftovers } from "../page/leftovers.ts";
 import { registry } from "../page/registry.ts";
 
@@ -36,6 +36,17 @@ export async function start(load: () => Promise<unknown>, signal: AbortSignal): 
   const ofReact: Leftovers[] = [];
   const ofPage = [recordListeners(document)];
   const created = Promise.withResolvers<Root>();
+  // What React has no boundary for: then nothing renders, and this would wait forever.
+  let starting = true;
+  let failed: { error: unknown } | undefined;
+  const failing = (options?: RootOptions): RootOptions => ({
+    ...options,
+    onUncaughtError(error, info) {
+      if (starting) failed ??= { error };
+      else if (options?.onUncaughtError) options.onUncaughtError(error, info);
+      else reportError(error);
+    },
+  });
   const { hydrateRoot, createRoot } = ReactDOMClient;
   const keepRoot = (target: unknown, create: () => Root): Root => {
     // A page that is left by then is gone, and the document the next one's.
@@ -53,17 +64,17 @@ export async function start(load: () => Promise<unknown>, signal: AbortSignal): 
     }
   };
   ReactDOMClient.createRoot = (target, options) =>
-    keepRoot(target, () => createRoot(target, options));
+    keepRoot(target, () => createRoot(target, failing(options)));
   ReactDOMClient.hydrateRoot = (target, children, options) =>
     keepRoot(target, () => {
       // A document without HTML of the server has nothing to hydrate.
       if (target === document && registry.page?.hydrates === false) {
-        const own = createRoot(document, options);
+        const own = createRoot(document, failing(options));
         own.render(children);
         return own;
       }
       return hydrateRoot(target, children, {
-        ...options,
+        ...failing(options),
         onRecoverableError(error, info) {
           // Of an app that is left before it has hydrated.
           if (left) return;
@@ -87,13 +98,16 @@ export async function start(load: () => Promise<unknown>, signal: AbortSignal): 
   aborted.promise.catch(() => {});
   try {
     await Promise.race([load(), aborted.promise]);
-    await rendered(await Promise.race([created.promise, aborted.promise]), signal);
+    const root = await Promise.race([created.promise, aborted.promise]);
+    await rendered(root, () => signal.aborted || failed !== undefined);
+    if (failed) throw failed.error;
     return started;
   } catch (error) {
     started.unmount();
     started.leaveApp();
     throw error;
   } finally {
+    starting = false;
     ReactDOMClient.hydrateRoot = hydrateRoot;
     ReactDOMClient.createRoot = createRoot;
   }
@@ -102,7 +116,7 @@ export async function start(load: () => Promise<unknown>, signal: AbortSignal): 
 // Once React has rendered or hydrated the document, and has no work left that
 // is not waiting for something. By the lanes of the root, as nothing of
 // React's API says so.
-async function rendered(root: Root, signal: AbortSignal): Promise<void> {
+async function rendered(root: Root, stopped: () => boolean): Promise<void> {
   const internal = (root as unknown as { _internalRoot: InternalRoot | null })._internalRoot;
   const busy = () => {
     if (!internal) return false;
@@ -112,7 +126,7 @@ async function rendered(root: Root, signal: AbortSignal): Promise<void> {
     return (pendingLanes & ~(suspendedLanes & ~pingedLanes)) !== 0;
   };
   const { port1, port2 } = new MessageChannel();
-  while (busy() && !signal.aborted) {
+  while (busy() && !stopped()) {
     await new Promise<void>((resolve) => {
       port1.onmessage = () => resolve();
       port2.postMessage(undefined);

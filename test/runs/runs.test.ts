@@ -11,8 +11,25 @@ const vitest = fileURLToPath(new URL("../vitest.mjs", import.meta.resolve("vites
 
 /** Runs the test files of a directory, in one tab. */
 function run(directory: string, ...args: string[]): Promise<{ code: number; output: string }> {
+  return runIn("fast", directory, ...args);
+}
+
+/** With the mode of the environment, which wins from the one of the config. */
+function runIn(
+  mode: "fast" | "fidelity",
+  directory: string,
+  ...args: string[]
+): Promise<{ code: number; output: string }> {
   const { PATH, HOME, TMPDIR, NODE_COMPILE_CACHE, PLAYWRIGHT_BROWSERS_PATH } = process.env;
-  const env = { PATH, HOME, TMPDIR, NODE_COMPILE_CACHE, PLAYWRIGHT_BROWSERS_PATH, RUN: directory };
+  const env = {
+    PATH,
+    HOME,
+    TMPDIR,
+    NODE_COMPILE_CACHE,
+    PLAYWRIGHT_BROWSERS_PATH,
+    RUN: directory,
+    TANSTACK_CLOUDFLARE_MODE: mode,
+  };
   const command = [vitest, "run", "-c", file("vitest.config.ts"), "--no-color", ...args];
   return new Promise((resolve) => {
     execFile(process.execPath, command, { env }, (error, stdout, stderr) =>
@@ -33,6 +50,16 @@ test("a page gets its full height at once, with its lazy images, and its sources
   expect(output).toMatch(/Tests +7 passed/);
   expect(code).toBe(0);
 });
+
+test.each(["fast", "fidelity"] as const)(
+  "a page renders with its fonts in %s mode",
+  async (mode) => {
+    onTestFinished(() => rm(file("fonts/__screenshots__"), { recursive: true, force: true }));
+    const { code, output } = await runIn(mode, "fonts", "-u");
+    expect(output).toMatch(/Tests +9 passed/);
+    expect(code).toBe(0);
+  },
+);
 
 describe("the screenshots of a run", () => {
   const screenshots = file("images/__screenshots__");

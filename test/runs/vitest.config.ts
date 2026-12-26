@@ -20,6 +20,17 @@ const localBrowser: Plugin = {
   },
 };
 
+/** CSS that takes a while to load, and its fonts after it, as over a network. */
+const slowFonts: Plugin = {
+  name: "slow-fonts",
+  configureServer({ middlewares }) {
+    middlewares.use(({ url }, _, next) => {
+      const delay = url!.includes("?stuck") ? 7000 : 200;
+      setTimeout(next, /linked-font\.css|\.ttf/.test(url!) ? delay : 0);
+    });
+  },
+};
+
 export default defineConfig({
   root: file("../app"),
   // Next to the runs of test/vitest.config.ts, which have other plugins.
@@ -32,6 +43,7 @@ export default defineConfig({
       r2: ["MEDIA"],
     }),
     directory === "clock" ? [] : [screenshots(), localBrowser],
+    directory === "fonts" ? slowFonts : [],
   ],
   test: {
     dir: file(directory),

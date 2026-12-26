@@ -37,7 +37,8 @@ const noBrowser = Object.fromEntries(
 /** For the `define` of the optimizer, which Vite keys its cache on: another value bundles again. */
 export const serverCodeKey = { __tanstack_cloudflare_server_code__: JSON.stringify("2") };
 
-const own = normalizePath(fileURLToPath(new URL("../", import.meta.url)));
+/** The directory of this package. */
+export const own = normalizePath(fileURLToPath(new URL("../", import.meta.url)));
 // What runs the tests, and the core: none of it is the app's.
 const ofTests =
   /\/node_modules\/(@?vitest|vite|@kasperpeulen|@sqlite\.org|chai|tinyspy|tinyrainbow|expect-type|loupe|@testing-library)(\/|-)/;
@@ -171,10 +172,10 @@ const importsVitest = /\b(?:from|import)\s*\(?\s*["']vitest[/"']/;
 
 type TestFiles = { dir?: string; include?: string[]; setupFiles?: string | string[] };
 
-const fileOf = (id: string) => normalizePath(id.replace(/\?.*$/, ""));
+export const fileOf = (id: string) => normalizePath(id.replace(/\?.*$/, ""));
 
 /** Says which files are those of the tests: code of the browser, next to the server's. */
-function testFiles(config: ResolvedConfig): (file: string) => boolean {
+export function testFiles(config: ResolvedConfig): (file: string) => boolean {
   const { test = {} } = config as { test?: TestFiles };
   const { dir = config.root, include = configDefaults.include, setupFiles = [] } = test;
   return createFilter([
