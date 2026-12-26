@@ -204,6 +204,23 @@ This works with `vite dev`, and `vite build` makes it a directory of files, for 
 - **A build tool with a Vite environment of its own** for its pages, like Turbobook, gives its name as `serverEnvironment`. The app's browser code is built before it, and its files come with those of that environment.
 - Fast mode does not share modules between the pages of a build.
 
+Such a page can also show what the app does to a D1 database. Next to the API of D1, the binding here has `watch()` and `query()`, with the types from `/test`:
+
+```ts
+import type { LocalD1Database } from "vitest-plugin-tanstack-cloudflare/test";
+
+const db = env.DB as unknown as LocalD1Database;
+const stop = db.watch((writes) => console.log(writes));
+// [[{ table: "users", columns: ["id", "name"], total: 1,
+//     rows: [{ type: "update", old: [1, "Ada"], new: [1, "Grace"] }] }]]
+
+db.query([{ sql: "select token as t from session", params: [], origins: true }])[0].results.origins;
+// [{ table: "session", column: "token" }]
+```
+
+- **`watch()`** gives the rows of every transaction that is committed, for each of its queries, with those of triggers and foreign keys. It has the first 100 rows of a table for each statement, and `total` counts them all. It goes on after a reset, and costs nothing when nobody watches.
+- **`origins`** says of which column every column of the result is, whatever name the query gives it. It is `null` for an expression, and for a query with a `UNION`, as SQLite then knows it of one side only. So to hide a secret, hide what is `null` too. A generated column is a column of its own.
+
 ## How it works
 
 Vitest runs your tests in Vite's `client` environment. The plugin makes that the environment of your _server_, so a test and the Worker share their modules, `env` included. The browser code of your app gets an environment of its own, that Vite's module runner evaluates in the same tab. TanStack Start's own Vite plugin compiles both.

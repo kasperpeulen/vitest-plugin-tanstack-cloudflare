@@ -1,15 +1,23 @@
-import { Sqlite, toWorkerdError, type Rows } from "./sqlite.ts";
+import { Sqlite, toWorkerdError, type Rows, type TableWrites } from "./sqlite.ts";
 
 // D1's API over SQLite in the page, after workerd's own client
 // (cloudflare-internal:d1-api) and Miniflare's database. The conformance tests
 // (test/conformance) run on this and on workerd.
 
 type Param = string | number | null | number[];
-type Query = { sql: string; params: Param[] };
+type Query = {
+  sql: string;
+  params: Param[];
+  /** Also says of which column of which table every column of the result is. */
+  origins?: boolean;
+};
+/** Gets what every query of one transaction wrote, in the order of the queries. */
+export type WriteWatcher = (writes: TableWrites[][]) => void;
 
 export class D1Database {
   readonly #sqlite = new Sqlite();
   #writes = 0;
+  readonly #watchers = new Set<WriteWatcher>();
 
   /** For the plugin: runs the migrations, and has `reset()` go back to here. */
   migrate(migrations: string[]): void {
@@ -67,23 +75,54 @@ export class D1Database {
     return `${hex(this.#writes, 8)}-${hex(0, 8)}-${hex(0, 8)}-${hex(0, 32)}`;
   }
 
+  /**
+   * Calls `watcher` with the rows that were written, once they are committed and
+   * before `query()` returns: never for a transaction that is rolled back. It
+   * goes on after `reset()`, until the function that this returns is called.
+   */
+  watch(watcher: WriteWatcher): () => void {
+    this.#watchers.add(watcher);
+    this.#sqlite.watch(true);
+    return () => {
+      this.#watchers.delete(watcher);
+      if (!this.#watchers.size) this.#sqlite.watch(false);
+    };
+  }
+
   /** Runs the queries in one transaction, as D1 does with every request. */
   query(queries: Query[], describe = (message: string) => `D1_ERROR: ${message}`) {
+    const writes: TableWrites[][] = [];
+    let results;
     try {
-      return this.#sqlite.transaction(() => queries.map((query) => this.#run(query)));
+      results = this.#sqlite.transaction(() => queries.map((query) => this.#run(query, writes)));
     } catch (error) {
       const { message } = toWorkerdError(error);
       throw new Error(describe(message), { cause: new Error(message) });
     }
+    if (writes.some((tables) => tables.length)) this.#tell(writes);
+    return results;
   }
 
-  #run({ sql, params }: Query) {
+  #tell(writes: TableWrites[][]): void {
+    for (const watcher of this.#watchers) {
+      try {
+        watcher(writes);
+      } catch (error) {
+        // As with a listener of an event: the query itself went well.
+        reportError(error);
+      }
+    }
+  }
+
+  #run({ sql, params, origins: withOrigins }: Query, written: TableWrites[][]) {
     const lastRowId = this.#sqlite.lastRowId;
     const start = performance.now();
-    const { columns, rows, changes } = this.#sqlite.run(
+    const { columns, rows, changes, origins, writes } = this.#sqlite.run(
       sql,
       params.map((param) => (Array.isArray(param) ? new Uint8Array(param) : param)),
+      withOrigins,
     );
+    written.push(writes);
     const duration = performance.now() - start;
     const last_row_id = this.#sqlite.lastRowId;
     const changed_db = changes > 0 || last_row_id !== lastRowId;
@@ -111,6 +150,7 @@ export class D1Database {
             value instanceof ArrayBuffer ? Array.from(new Uint8Array(value)) : value,
           ),
         ),
+        ...(origins && { origins }),
       },
     };
   }

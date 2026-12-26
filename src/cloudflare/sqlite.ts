@@ -1,6 +1,7 @@
 import sqlite3InitModule, {
   type BindableValue,
   type Database,
+  type PreparedStatement,
   type Sqlite3Static,
 } from "@sqlite.org/sqlite-wasm";
 import { sharedModule } from "./shared-wasm.ts";
@@ -45,7 +46,40 @@ export interface Rows {
   rows: Value[][];
   /** Rows that the statement inserted, updated or deleted, those of its triggers included. */
   changes: number;
+  /** Of every column, when `run` was asked for them. */
+  origins?: (ColumnOrigin | null)[];
+  /** What the statements wrote, while `watch(true)`. */
+  writes: TableWrites[];
 }
+
+/** The column of a table that a column of a result is, whatever name the query gives it. */
+export interface ColumnOrigin {
+  table: string;
+  column: string;
+}
+
+/** The rows of one table that a query wrote, those of its triggers and foreign keys included. */
+export interface TableWrites {
+  table: string;
+  /** Without the generated columns that are not stored. */
+  columns: string[];
+  /** The first 100 of a statement. */
+  rows: WrittenRow[];
+  /** All of them, also the ones that are not in `rows`. */
+  total: number;
+}
+
+/** A row before and after, with its values in the order of `columns`. */
+export interface WrittenRow {
+  type: "insert" | "update" | "delete";
+  old: WrittenValue[] | null;
+  new: WrittenValue[] | null;
+}
+
+export type WrittenValue = string | number | null | Uint8Array;
+
+/** Of one table and one statement: more takes time, and nobody reads it. */
+const maxRows = 100;
 
 function open(): Database {
   const db = new sqlite3.oo1.DB(":memory:");
@@ -60,17 +94,25 @@ export class Sqlite {
   #snapshot: { pointer: number; size: number } | undefined;
   #first: { pointer: number; size: number } | undefined;
   #savepoints = 0;
+  #watching = false;
+  /** The function in the memory of SQLite that it calls before it writes a row. */
+  #hook: number | undefined;
+  /** What the statement that runs now wrote, by the address of the name of the table. */
+  #written = new Map<number, { table: string; rows: WrittenRow[]; total: number }>();
 
   /** Runs every statement of `sql`; the rows are those of the last one. */
-  run(sql: string, params: readonly unknown[] = []): Rows {
+  run(sql: string, params: readonly unknown[] = [], withOrigins = false): Rows {
     const db = this.#db;
     const before = db.changes(true);
     let columns: string[] = [];
     let rows: Value[][] = [];
+    let origins: Rows["origins"];
+    const writes: TableWrites[] = [];
     const statements = split(sql);
     if (statements.length === 0) throw new Error("No SQL statements detected.");
     for (const [i, text] of statements.entries()) {
       refuse(text);
+      this.#written.clear();
       const statement = prepare(db, text);
       try {
         const bound = i === statements.length - 1 ? params : [];
@@ -81,11 +123,83 @@ export class Sqlite {
         columns = statement.columnCount ? statement.getColumnNames() : [];
         rows = [];
         while (statement.step()) rows.push(statement.get([]).map(fromSqlite));
+        if (withOrigins) origins = this.#originsOf(text, statement);
       } finally {
         statement.finalize();
       }
+      // Now, as the next statement can change the columns.
+      if (this.#written.size) writes.push(...this.#takeWrites());
     }
-    return { columns, rows, changes: Number(db.changes(true)) - Number(before) };
+    const changes = Number(db.changes(true)) - Number(before);
+    return { columns, rows, changes, origins, writes };
+  }
+
+  /** Whether `run` says what was written. Costs nothing while it does not. */
+  watch(on: boolean): void {
+    this.#watching = on;
+    this.#hookUp();
+  }
+
+  /** The hook is of a connection, and `reset()` opens another. */
+  #hookUp(): void {
+    // A function of the memory of SQLite, and not of JavaScript: that gets the
+    // names of the database and the table as text, for every row.
+    if (this.#watching) this.#hook ??= wasm.installFunction("v(ppippjj)", this.#beforeWrite);
+    setPreupdateHook(this.#db.pointer!, this.#watching ? this.#hook! : 0, 0);
+  }
+
+  // SQLite is halfway a statement here: an error that is thrown breaks the
+  // database, and so does another query.
+  #beforeWrite = (_: number, db: number, operation: number, _name: number, name: number): void => {
+    let written = this.#written.get(name);
+    if (!written) {
+      written = { table: wasm.cstrToJs(name)!, rows: [], total: 0 };
+      this.#written.set(name, written);
+    }
+    if (++written.total > maxRows) return;
+    const isInsert = operation === capi.SQLITE_INSERT;
+    const isDelete = operation === capi.SQLITE_DELETE;
+    written.rows.push({
+      type: isInsert ? "insert" : isDelete ? "delete" : "update",
+      old: isInsert ? null : valuesOf(db, capi.sqlite3_preupdate_old),
+      new: isDelete ? null : valuesOf(db, capi.sqlite3_preupdate_new),
+    });
+  };
+
+  /** Not of a table that is dropped, or one in which a virtual table keeps its own things. */
+  #takeWrites(): TableWrites[] {
+    const written = [...this.#written.values()];
+    this.#written.clear();
+    return written.flatMap(({ table, rows, total }) => {
+      const columns = this.#db.selectArrays(
+        `SELECT x.cid, x.name FROM pragma_table_list(?1) t, pragma_table_xinfo(?1) x
+         WHERE t.schema = 'main' AND t.type = 'table' AND x.hidden <> 2 ORDER BY x.cid`,
+        [table],
+      ) as [number, string][];
+      if (!columns.length) return [];
+      const stored = (values: WrittenValue[] | null) => values && columns.map(([i]) => values[i]!);
+      return {
+        table,
+        columns: columns.map(([, name]) => name),
+        rows: rows.map((row) => ({ ...row, old: stored(row.old), new: stored(row.new) })),
+        total,
+      };
+    });
+  }
+
+  /**
+   * `null` for an expression, and for every column when rows can come from more
+   * than one `SELECT`: SQLite then has the origin of only one of them.
+   */
+  #originsOf(sql: string, { pointer, columnCount }: PreparedStatement): Rows["origins"] {
+    const text = this.#db.selectValue(withViews, [sql]) as string;
+    const isCompound =
+      /\bUNION\b/i.test(text) || (/\bVALUES\b/i.test(text) && /\bSELECT\b/i.test(text));
+    return Array.from({ length: columnCount }, (_, i) => {
+      const table = capi.sqlite3_column_table_name(pointer!, i);
+      const column = capi.sqlite3_column_origin_name(pointer!, i);
+      return isCompound || !table || !column ? null : { table, column };
+    });
   }
 
   /** All of `run`, or nothing of it when it throws. */
@@ -106,8 +220,9 @@ export class Sqlite {
     const name = `t${this.#savepoints++}`;
     this.#db.exec(`SAVEPOINT ${name}`);
     return (keep) => {
-      this.#savepoints--;
       this.#db.exec(`${keep ? "" : `ROLLBACK TO ${name}; `}RELEASE ${name}`);
+      // Not when that throws, for a deferred foreign key: it is still open then.
+      this.#savepoints--;
     };
   }
 
@@ -156,8 +271,36 @@ export class Sqlite {
     this.#db.close();
     this.#db = open();
     this.#db.checkRc(capi.sqlite3_deserialize(this.#db.pointer!, "main", copy, size, size, flags));
+    if (this.#watching) this.#hookUp();
   }
 }
+
+// Its type has no third argument, and no function of the memory of SQLite.
+const setPreupdateHook = capi.sqlite3_preupdate_hook as unknown as (
+  db: number,
+  hook: number,
+  context: number,
+) => void;
+
+/** The values of the row that SQLite is about to write. */
+function valuesOf(db: number, read: typeof capi.sqlite3_preupdate_old): WrittenValue[] {
+  const stack = wasm.pstack.pointer;
+  const at = wasm.pstack.allocPtr() as number;
+  const values = Array.from({ length: capi.sqlite3_preupdate_count(db) }, (_, i) => {
+    // A generated column that is not stored has no value here.
+    if (read(db, i, at)) return null;
+    const value = capi.sqlite3_value_to_js(wasm.peekPtr(at) as number, false);
+    return typeof value === "bigint" ? Number(value) : (value as WrittenValue);
+  });
+  wasm.pstack.restore(stack);
+  return values;
+}
+
+/** A query, with the views that it reads after it. */
+const withViews = `WITH RECURSIVE used(sql) AS (
+  SELECT ?1 UNION SELECT v.sql FROM used, sqlite_schema v
+  WHERE v.type = 'view' AND instr(lower(used.sql), lower(v.name))
+) SELECT group_concat(sql, ' ') FROM used`;
 
 // What workerd does not let a query do: start a transaction of its own, or
 // make what is not in the database, and so would stay after `reset()`.

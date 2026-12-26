@@ -8,6 +8,8 @@ import { registry } from "./registry.ts";
 export { page, type Locator } from "@kasperpeulen/dom-locators";
 export { runDurableObjectAlarm } from "../cloudflare/durable-objects.ts";
 export { snapshot } from "../cloudflare/workers.ts";
+export type { D1Database as LocalD1Database, WriteWatcher } from "../cloudflare/d1.ts";
+export type { ColumnOrigin, TableWrites, WrittenRow, WrittenValue } from "../cloudflare/sqlite.ts";
 
 export interface RenderServerOptions {
   /** The URL to open. Defaults to `/`. */
