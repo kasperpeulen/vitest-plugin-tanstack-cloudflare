@@ -102,9 +102,11 @@ async function sizeViewport({ width, height }: typeof mobile): Promise<void> {
     let full = measureHeight(frame, height);
     for (let count = 0; count < 3; count++) {
       frame.style.height = `${full}px`;
-      await page.viewport(width, full);
-      if (shown !== full) await afterRenderingStep();
-      shown = full;
+      if (shown !== full) {
+        await page.viewport(width, full);
+        await afterRenderingStep();
+        shown = full;
+      }
       endAnimations();
       await waitForAssets(resized);
       const now = measureHeight(frame, height);

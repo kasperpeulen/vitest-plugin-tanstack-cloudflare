@@ -13,6 +13,7 @@ import {
 } from "./server-code.ts";
 import type { Bindings } from "../cloudflare/bindings.ts";
 import { APP, renameEnvironments, SERVER } from "./environments.ts";
+import { cachedStyles } from "./cached-styles.ts";
 import { corePlugins } from "./core.ts";
 import { elementRequests } from "./element-requests.ts";
 import { resolveSpeedFeatures, type ModeOptions } from "./mode.ts";
@@ -74,6 +75,7 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
   return [
     corePlugins(),
     elementRequests(sourcesOf(options)),
+    cachedStyles(),
     page(options),
     renameEnvironments(tanstackStart(options.start)),
     serverEnv(),

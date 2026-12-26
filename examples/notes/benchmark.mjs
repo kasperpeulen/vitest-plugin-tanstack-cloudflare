@@ -23,14 +23,14 @@ const chosen = names.length ? names : Object.keys(runs);
 function run({ command, mode }) {
   const start = performance.now();
   const env = { ...process.env, TANSTACK_CLOUDFLARE_MODE: mode ?? "" };
-  const { status, stdout, stderr } = spawnSync("pnpm", ["exec", ...command], {
+  const { status, signal, stdout, stderr } = spawnSync("pnpm", ["exec", ...command], {
     env,
     encoding: "utf8",
     maxBuffer: Infinity,
   });
   const seconds = (performance.now() - start) / 1000;
   if (status !== 0 || !/\b500 passed\b/.test(stripVTControlCharacters(stdout)))
-    throw new Error(`Not all passed:\n${stdout}\n${stderr}`);
+    throw new Error(`Not all passed (${signal ?? status}):\n${stdout}\n${stderr}`);
   return seconds;
 }
 
