@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { toRunnerModule } from "@kasperpeulen/vitest-plugin-rsc/internal/static-build";
-import type { Plugin, ResolvedConfig, Rolldown } from "vite";
+import { parseAst, type Plugin, type ResolvedConfig, type Rolldown } from "vite";
 import { CLIENT, ENTRY } from "../page/browser-entries.ts";
 import { APP, type Environments } from "./environments.ts";
 
@@ -34,6 +34,7 @@ const serviceWorker = "tanstack-cloudflare-service-worker.js";
 const serviceWorkerFile = new URL("../page/service-worker.js", import.meta.url);
 
 const LAYERS = "virtual:vitest-plugin-rsc/layers";
+const WORKER = "virtual:tanstack-cloudflare/main";
 const HOST_MODULES = "virtual:vitest-plugin-rsc/host-modules";
 
 const inputs = { client: CLIENT, entry: ENTRY };
@@ -48,6 +49,8 @@ export type StaticBuild = {
 export function staticBuild(environments: Environments): StaticBuild {
   let config: ResolvedConfig;
   let app: AppBuild | undefined;
+  /** Every module that the app's Worker can load, also the ones it imports once it needs them. */
+  const ofWorker = new Set<string>();
   const built = (): AppBuild => {
     if (app) return app;
     throw new Error(
@@ -76,10 +79,24 @@ export function staticBuild(environments: Environments): StaticBuild {
               rolldownOptions: { preserveEntrySignatures: "strict" },
             },
           },
-          // Also a module that ends up in another chunk runs in the order of the
-          // imports: what a Worker has before the code that reads it.
           [environments.server]: {
-            build: { rolldownOptions: { output: { strictExecutionOrder: true } } },
+            build: {
+              // What an `import()` of the Worker needs is there already, except for its CSS.
+              modulePreload: {
+                resolveDependencies: (_, files, { hostType }) =>
+                  hostType === "html" ? files : files.filter((file) => file.endsWith(".css")),
+              },
+              rolldownOptions: {
+                output: {
+                  // Also a module that ends up in another chunk runs in the order of the
+                  // imports: what a Worker has before the code that reads it.
+                  strictExecutionOrder: true,
+                  // A Worker is one file on Cloudflare too. In chunks, every route that a page
+                  // is the first to ask for would load a chain of them, one after the other.
+                  codeSplitting: { groups: [{ name: "worker", test: (id) => ofWorker.has(id) }] },
+                },
+              },
+            },
           },
         },
       };
@@ -134,12 +151,27 @@ export function staticBuild(environments: Environments): StaticBuild {
 export default { ${APP}: { base, ...${JSON.stringify({ entries, modules })} } };`;
       },
     },
+    buildEnd() {
+      if (this.environment.mode !== "build" || this.environment.name !== environments.server)
+        return;
+      ofWorker.clear();
+      const main = `\0${WORKER}`;
+      if (this.getModuleInfo(main)) ofWorker.add(main);
+      for (const id of ofWorker) {
+        const { importedIds, dynamicallyImportedIds } = this.getModuleInfo(id)!;
+        for (const imported of [...importedIds, ...dynamicallyImportedIds]) {
+          // Not one that is external.
+          if (this.getModuleInfo(imported)) ofWorker.add(imported);
+        }
+      }
+    },
     generateBundle: {
       order: "post",
       async handler(_, bundle) {
         if (this.environment.mode !== "build") return;
         if (this.environment.name === APP) app = await appBuild(bundle, config);
         if (this.environment.name !== environments.server) return;
+        importWithinWorker(bundle);
         const files = new Map(built().files);
         files.set(serviceWorker, readFileSync(serviceWorkerFile, "utf8"));
         for (const [fileName, source] of files) {
@@ -174,6 +206,73 @@ export default { ${APP}: { base, ...${JSON.stringify({ entries, modules })} } };
       };
     },
   };
+}
+
+/**
+ * Rolldown gives a module that something imports with `import()` a file of its own, also when its
+ * code is in the chunk of the Worker: the file then only starts the module there, and names its
+ * exports. Every one of them is a request, after the one before it. Here the chunk does what the
+ * file does.
+ */
+function importWithinWorker(bundle: Rolldown.OutputBundle): void {
+  const chunks = Object.values(bundle).filter((output) => output.type === "chunk");
+  const worker = chunks.find(({ moduleIds }) => moduleIds.includes(`\0${WORKER}`));
+  if (!worker) return;
+  const loads: string[] = [];
+  const indexOf = new Map<string, number>();
+  for (const chunk of chunks) {
+    const load = chunk.moduleIds.length === 0 && loadOf(chunk, worker);
+    if (load) indexOf.set(chunk.fileName, loads.push(load) - 1);
+  }
+  const directory = path.posix.dirname(worker.fileName);
+  const code = worker.code.replace(
+    /\bimport\((["'`])(\.\.?\/[^"'`]+)\1\)/g,
+    (original, _, specifier: string) => {
+      const index = indexOf.get(path.posix.join(directory, specifier));
+      if (index === undefined) return original;
+      // As long as it was: the source map is right for what comes after it.
+      return `__inWorker(${index})`.padEnd(original.length);
+    },
+  );
+  if (code === worker.code) return;
+  worker.code = `${code}
+function __inWorker(i){return __inWorker[i]??=import(${JSON.stringify(`./${path.posix.basename(worker.fileName)}`)}).then([${loads.join()}][i])}
+`;
+}
+
+/** What `chunk` does, as a function of the exports of the Worker's chunk. `undefined` when it does more than that. */
+function loadOf(chunk: Rolldown.OutputChunk, worker: Rolldown.OutputChunk): string | undefined {
+  const nameOf = (node: { type: string }) =>
+    node.type === "Identifier"
+      ? (node as unknown as { name: string }).name
+      : String((node as unknown as { value: unknown }).value);
+  const imported = new Map<string, string>();
+  const starts: string[] = [];
+  const exported: string[] = [];
+  for (const node of parseAst(chunk.code).body) {
+    if (node.type === "ImportDeclaration") {
+      const file = path.posix.join(path.posix.dirname(chunk.fileName), node.source.value);
+      if (file !== worker.fileName) return;
+      for (const specifier of node.specifiers) {
+        if (specifier.type !== "ImportSpecifier") return;
+        imported.set(specifier.local.name, `w[${JSON.stringify(nameOf(specifier.imported))}]`);
+      }
+    } else if (node.type === "ExpressionStatement") {
+      const { expression } = node;
+      const call = expression.type === "AwaitExpression" ? expression.argument : expression;
+      if (call.type !== "CallExpression" || call.arguments.length > 0) return;
+      const start = call.callee.type === "Identifier" && imported.get(call.callee.name);
+      if (!start) return;
+      starts.push(`await ${start}();`);
+    } else if (node.type === "ExportNamedDeclaration" && !node.source && !node.declaration) {
+      for (const { local, exported: name } of node.specifiers) {
+        const value = imported.get(nameOf(local));
+        if (!value) return;
+        exported.push(`get ${JSON.stringify(nameOf(name))}(){return ${value}}`);
+      }
+    } else return;
+  }
+  return `async w=>{${starts.join("")}return{__proto__:null,${exported.join()}}}`;
 }
 
 async function appBuild(

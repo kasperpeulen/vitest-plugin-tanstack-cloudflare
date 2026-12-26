@@ -91,6 +91,20 @@ describe.each(["production", "host"])("built in mode %s", (mode) => {
       await page.getByRole("heading", { name: "Styled" }).waitFor();
     });
 
+    test("has all code of the Worker with the first page", async ({ open, expect }) => {
+      const page = await open("/");
+      const scripts: string[] = [];
+      page.on("request", (request) => {
+        if (request.resourceType() === "script") scripts.push(request.url());
+      });
+      // Routes that the Worker imports once a page asks for them.
+      for (const url of ["/people", "/styled", "/form"]) {
+        await page.evaluate((url) => story.open(url, "20"), url);
+        expect(new URL(page.url()).pathname).toBe(url);
+      }
+      expect(scripts).toEqual([]);
+    });
+
     test("has the CSS of the app's entries, and of the page", async ({ open, expect }) => {
       const page = await open("/");
       const rootCss = () =>
