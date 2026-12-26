@@ -34,8 +34,13 @@ const webSocket = connectWebSockets(
   isAppUrl,
   (request) => handleByWorker(request),
   (url) => {
-    const cookie = context().store.cookieHeader(url.pathname);
-    return new Headers({ origin: window.location.origin, ...(cookie && { cookie }) });
+    const { store } = context();
+    const headers = new Headers(store.headers);
+    headers.set("host", url.host);
+    headers.set("origin", window.location.origin);
+    const cookie = store.cookieHeader(url.pathname);
+    if (cookie) headers.set("cookie", cookie);
+    return headers;
   },
 );
 
