@@ -2,19 +2,21 @@ import { answerPage } from "@kasperpeulen/vitest-plugin-rsc/internal/page-bridge
 import { statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import type { Plugin } from "vite";
+import type { Plugin, WebSocketClient } from "vite";
 import {
   answerEvent,
   type ElementAnswer,
+  type ElementRequest,
   isOfDevServer,
-  streamPath,
+  joinEvent,
+  requestEvent,
   tabCookie,
   waitPath,
 } from "../page/element-protocol.ts";
 
 // The requests that no `fetch` makes: an `<img>`, a `<video>`, a background of
 // the CSS. They reach the dev server, where the app's Worker is in the tab. So
-// the dev server asks the tab, over a stream that it opened: see
+// the dev server asks the tab, over the WebSocket that brings its modules: see
 // src/page/element-requests.ts.
 
 const elements = new Set(["image", "video", "audio", "track", "font", "object", "embed"]);
@@ -34,7 +36,7 @@ type Waiting = {
 const turn = 500;
 
 export function elementRequests(sources: string): Plugin {
-  const tabs = new Map<string, ServerResponse>();
+  const tabs = new Map<string, WebSocketClient>();
   const waiting = new Map<string, Waiting>();
   let last = 0;
 
@@ -66,6 +68,20 @@ export function elementRequests(sources: string): Plugin {
       const isPublic = (pathname: string) =>
         publicDir !== "" &&
         statSync(path.join(publicDir, decodeURI(pathname)), { throwIfNoEntry: false })?.isFile();
+      // The core tells the tab that it joined, and Vite tells on which connection.
+      answerPage(server, joinEvent, () => {});
+      server.ws.on(joinEvent, ({ tab }: { tab: string }, client) => void tabs.set(tab, client));
+      server.ws.on("vite:client:disconnect", (_, client) => {
+        for (const [tab, its] of tabs) {
+          if (its !== client) continue;
+          tabs.delete(tab);
+          for (const [id, asked] of waiting) {
+            if (asked.tab !== tab) continue;
+            waiting.delete(id);
+            asked.response?.writeHead(504).end();
+          }
+        }
+      });
       answerPage(server, answerEvent, ({ tab, of, status, headers, body }: ElementAnswer) => {
         const asked = waiting.get(of);
         if (asked?.tab !== tab) return;
@@ -80,35 +96,25 @@ export function elementRequests(sources: string): Plugin {
       });
       server.middlewares.use((request: IncomingMessage, response: ServerResponse, next) => {
         const url = new URL(request.url ?? "/", "http://dev.server");
-        if (url.pathname === streamPath) {
-          const tab = url.searchParams.get("tab")!;
-          response.writeHead(200, { "content-type": "text/event-stream" }).flushHeaders();
-          tabs.set(tab, response);
-          response.on("close", () => {
-            if (tabs.get(tab) === response) tabs.delete(tab);
-            for (const [id, asked] of waiting) {
-              if (asked.tab !== tab) continue;
-              waiting.delete(id);
-              asked.response?.writeHead(504).end();
-            }
-          });
-          return;
-        }
         if (url.pathname === waitPath) return wait(url.searchParams.get("id")!, response);
-        const { cookie = "", "sec-fetch-dest": destination, range } = request.headers;
+        const { cookie = "", range } = request.headers;
+        const destination = String(request.headers["sec-fetch-dest"]);
         const [tab = "", context] =
           new RegExp(`${tabCookie}=([^;]+)`).exec(cookie)?.[1]!.split(".") ?? [];
-        const stream = tabs.get(tab);
-        if (!stream || !elements.has(String(destination))) return next();
+        const client = tabs.get(tab);
+        if (!client || !elements.has(destination)) return next();
         if (isOfDevServer(url.pathname, sources) || isPublic(url.pathname)) return next();
         const id = String(++last);
         waiting.set(id, { tab });
         wait(id, response);
         const accept = request.headers.accept ?? "*/*";
         const headers = { accept, ...(range && { range }), "sec-fetch-dest": destination };
-        stream.write(
-          `data: ${JSON.stringify({ id, context, url: url.pathname + url.search, headers })}\n\n`,
-        );
+        client.send(requestEvent, {
+          id,
+          context,
+          url: url.pathname + url.search,
+          headers,
+        } satisfies ElementRequest);
       });
     },
   };

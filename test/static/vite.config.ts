@@ -5,9 +5,11 @@ import { defineConfig, type UserConfig } from "vite";
 
 const root = fileURLToPath(new URL("../app", import.meta.url));
 
+const input = [`${root}/story.html`, `${root}/component.html`];
+
 /** The story of the test app as files, which `vite build` writes. */
 const own: UserConfig = {
-  build: { emptyOutDir: true, rolldownOptions: { input: `${root}/story.html` } },
+  build: { emptyOutDir: true, rolldownOptions: { input } },
 };
 
 // As Turbobook builds its stories: in an environment of its own, in a directory
@@ -19,7 +21,7 @@ const ofHost: UserConfig = {
       build: {
         emptyOutDir: false,
         assetsDir: "of-host",
-        rolldownOptions: { input: `${root}/story.html` },
+        rolldownOptions: { input },
       },
     },
   },
@@ -38,6 +40,8 @@ export default defineConfig(({ mode }) => {
     ...host,
     root,
     logLevel: "warn",
+    // Not that of the tests with Vitest, which have other plugins.
+    cacheDir: `node_modules/.vite-${mode}`,
     build: { ...host.build, outDir },
     plugins: [
       tanstackCloudflare({
