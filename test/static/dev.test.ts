@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
-import { createServer, type ViteDevServer } from "vite";
+import { createServer, type ViteDevServer, type WebSocketClient } from "vite";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { browsers, hasCssOfComponent } from "./pages.ts";
 
@@ -68,8 +68,9 @@ describe.each(["chromium", "webkit"] as const)("in %s", (name) => {
   });
 
   test("answers again after its connection closed", async () => {
-    let socket: { close(): void } | undefined;
-    server.ws.on(join, (_, client) => void (socket = client.socket));
+    let socket: WebSocketClient["socket"] | undefined;
+    const joined = (_: unknown, client: WebSocketClient) => void (socket = client.socket);
+    server.ws.on(join, joined);
     const page = await browser.newPage();
     await page.goto(`${origin}/story.html?url=/people&width=30`);
     await page.getByAltText("A photo in R2").waitFor();
@@ -81,6 +82,7 @@ describe.each(["chromium", "webkit"] as const)("in %s", (name) => {
         return image.naturalWidth;
       });
     expect(await ask()).toBe(30);
+    server.ws.off(join, joined);
     socket!.close();
     await expect.poll(ask).toBe(0);
     await expect.poll(ask, patient).toBe(30);
@@ -88,7 +90,7 @@ describe.each(["chromium", "webkit"] as const)("in %s", (name) => {
   });
 
   test("starts when its connection closes at once", async () => {
-    const close = (_: unknown, client: { socket: { close(): void } }) => {
+    const close = (_: unknown, client: WebSocketClient) => {
       server.ws.off(join, close);
       client.socket.close();
     };
@@ -119,7 +121,7 @@ describe.each(["chromium", "webkit"] as const)("in %s", (name) => {
   test("has the CSS that the page imports itself, except in the app", async () => {
     const page = await browser.newPage();
     await page.goto(`${origin}/component.html`);
-    await hasCssOfComponent(page);
+    await hasCssOfComponent(page, expect);
     await page.close();
   });
 });

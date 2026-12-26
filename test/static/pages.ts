@@ -1,5 +1,5 @@
 import { chromium, webkit, type Page } from "playwright";
-import { expect } from "vitest";
+import type { ExpectStatic } from "vitest";
 
 // The pages of the test app that run without Vitest, as files and on a dev server.
 
@@ -28,7 +28,7 @@ export const browsers = {
 };
 
 /** A component has the CSS that component.ts imports for it. A page of the app has only its own. */
-export async function hasCssOfComponent(page: Page): Promise<void> {
+export async function hasCssOfComponent(page: Page, expect: ExpectStatic): Promise<void> {
   await page.waitForFunction(() => globalThis.component);
   const css = () => page.evaluate(() => component.show());
   await expect.poll(css, { timeout: 10_000 }).toEqual({ width: "123px", height: "45px" });

@@ -101,10 +101,10 @@ describe.each(["production", "host"])("built in mode %s", (mode) => {
       expect(await box.evaluate((it) => getComputedStyle(it).width)).toBe("123px");
     });
 
-    test("has the CSS that the page imports itself, except in the app", async () => {
+    test("has the CSS that the page imports itself, except in the app", async ({ expect }) => {
       const page = await browser.newPage();
       await page.goto(`${origin}/component.html`);
-      await hasCssOfComponent(page);
+      await hasCssOfComponent(page, expect);
       await page.close();
     });
 
