@@ -6,6 +6,7 @@ import {
   type LocalD1Database,
   type TableWrites,
 } from "vitest-plugin-tanstack-cloudflare/test";
+import { sqlite3 } from "../../src/cloudflare/sqlite.ts";
 
 const db = env.DB as LocalD1Database;
 const run = (...queries: string[]) => db.query(queries.map((sql) => ({ sql, params: [] })));
@@ -123,6 +124,20 @@ test("goes on after a reset, until it is stopped", async () => {
   expect(seen).toHaveLength(2);
 });
 
+test("leaves nothing behind in SQLite when nobody watches", () => {
+  const install = vi.spyOn(sqlite3.wasm, "installFunction");
+  const uninstall = vi.spyOn(sqlite3.wasm, "uninstallFunction");
+  onTestFinished(() => void vi.restoreAllMocks());
+  const first = watch();
+  const second = watch();
+  first.stop();
+  expect(uninstall).not.toHaveBeenCalled();
+  second.stop();
+  second.stop();
+  expect(install).toHaveBeenCalledTimes(1);
+  expect(uninstall).toHaveBeenCalledExactlyOnceWith(install.mock.results[0]!.value);
+});
+
 test("keeps the first 100 rows of a table for each statement, and counts them all", () => {
   const { seen } = watch();
   const [result] = run(
@@ -219,15 +234,51 @@ test("does not say it of rows that can be of more than one SELECT", () => {
   run(
     "CREATE TABLE session (id INTEGER PRIMARY KEY, token TEXT)",
     "CREATE VIEW both AS SELECT name FROM people UNION ALL SELECT token FROM session",
+    'CREATE VIEW "a""b" AS SELECT name FROM people UNION ALL SELECT token FROM session',
     "CREATE VIEW Outer AS SELECT name AS n FROM both",
   );
-  // For SQLite these are all `people.name`, or all `session.token`.
+  // For most of these SQLite says `people.name` or `session.token`.
   for (const sql of [
     "SELECT name FROM people UNION SELECT token FROM session",
     "SELECT * FROM both",
     'SELECT n FROM "outer"',
+    "SELECT * FROM (SELECT token AS t FROM session EXCEPT SELECT name FROM people)",
+    "SELECT * FROM (SELECT token AS t FROM session INTERSECT SELECT name FROM people)",
+    'SELECT * FROM "a""b"',
+    "SELECT token FROM session FULL JOIN (SELECT id AS i, name AS token FROM people) USING (token)",
     "SELECT * FROM (VALUES ((SELECT name FROM people)), ((SELECT token FROM session)))",
   ]) {
     expect(originsOf(sql), sql).toEqual([null]);
   }
+});
+
+test("tells an empty blob from NULL", () => {
+  const { seen } = watch();
+  run("INSERT INTO people (name, photo) VALUES ('Ada', x'')");
+  expect(seen[0]![0]![0]!.rows).toEqual([inserted(1, "Ada", new Uint8Array())]);
+});
+
+test("watches an app that has a table with the name of a function of SQLite", () => {
+  run("CREATE TABLE pragma_table_list (id INTEGER)", 'CREATE TABLE "a ""b""" (id INTEGER)');
+  const { seen } = watch();
+  run("INSERT INTO pragma_table_list VALUES (1)", 'INSERT INTO "a ""b""" VALUES (2)');
+  const row = (table: string, id: number) => [
+    { table, columns: ["id"], total: 1, rows: [inserted(id)] },
+  ];
+  expect(seen).toEqual([[row("pragma_table_list", 1), row('a "b"', 2)]]);
+});
+
+test("a row that cannot be read is counted, and the query goes on", () => {
+  const { seen } = watch();
+  const slice = vi.spyOn(Uint8Array.prototype, "slice").mockImplementation(() => {
+    throw new RangeError("Array buffer allocation failed");
+  });
+  onTestFinished(() => slice.mockRestore());
+  run("INSERT INTO people (name, photo) VALUES ('Ada', x'01')");
+  slice.mockRestore();
+  run("INSERT INTO people (name) VALUES ('Grace')");
+  expect(seen).toEqual([
+    [[{ ...people, total: 1, rows: [] }]],
+    [[{ ...people, total: 1, rows: [inserted(2, "Grace", null)] }]],
+  ]);
 });

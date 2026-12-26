@@ -94,8 +94,7 @@ export class Sqlite {
   #snapshot: { pointer: number; size: number } | undefined;
   #first: { pointer: number; size: number } | undefined;
   #savepoints = 0;
-  #watching = false;
-  /** The function in the memory of SQLite that it calls before it writes a row. */
+  /** While `watch(true)`: the function that SQLite calls before it writes a row. */
   #hook: number | undefined;
   /** What the statement that runs now wrote, by the address of the name of the table. */
   #written = new Map<number, { table: string; rows: WrittenRow[]; total: number }>();
@@ -136,34 +135,35 @@ export class Sqlite {
 
   /** Whether `run` says what was written. Costs nothing while it does not. */
   watch(on: boolean): void {
-    this.#watching = on;
-    this.#hookUp();
-  }
-
-  /** The hook is of a connection, and `reset()` opens another. */
-  #hookUp(): void {
     // A function of the memory of SQLite, and not of JavaScript: that gets the
     // names of the database and the table as text, for every row.
-    if (this.#watching) this.#hook ??= wasm.installFunction("v(ppippjj)", this.#beforeWrite);
-    setPreupdateHook(this.#db.pointer!, this.#watching ? this.#hook! : 0, 0);
+    if (on) this.#hook ??= wasm.installFunction("v(ppippjj)", this.#beforeWrite);
+    setPreupdateHook(this.#db.pointer!, on ? this.#hook! : 0, 0);
+    if (on || this.#hook === undefined) return;
+    wasm.uninstallFunction(this.#hook);
+    this.#hook = undefined;
   }
 
   // SQLite is halfway a statement here: an error that is thrown breaks the
   // database, and so does another query.
   #beforeWrite = (_: number, db: number, operation: number, _name: number, name: number): void => {
-    let written = this.#written.get(name);
-    if (!written) {
-      written = { table: wasm.cstrToJs(name)!, rows: [], total: 0 };
-      this.#written.set(name, written);
+    try {
+      let written = this.#written.get(name);
+      if (!written) {
+        written = { table: wasm.cstrToJs(name)!, rows: [], total: 0 };
+        this.#written.set(name, written);
+      }
+      if (++written.total > maxRows) return;
+      const isInsert = operation === capi.SQLITE_INSERT;
+      const isDelete = operation === capi.SQLITE_DELETE;
+      written.rows.push({
+        type: isInsert ? "insert" : isDelete ? "delete" : "update",
+        old: isInsert ? null : valuesOf(db, capi.sqlite3_preupdate_old),
+        new: isDelete ? null : valuesOf(db, capi.sqlite3_preupdate_new),
+      });
+    } catch {
+      // No memory for a value: the row is in `total`, and not in `rows`.
     }
-    if (++written.total > maxRows) return;
-    const isInsert = operation === capi.SQLITE_INSERT;
-    const isDelete = operation === capi.SQLITE_DELETE;
-    written.rows.push({
-      type: isInsert ? "insert" : isDelete ? "delete" : "update",
-      old: isInsert ? null : valuesOf(db, capi.sqlite3_preupdate_old),
-      new: isDelete ? null : valuesOf(db, capi.sqlite3_preupdate_new),
-    });
   };
 
   /** Not of a table that is dropped, or one in which a virtual table keeps its own things. */
@@ -171,16 +171,17 @@ export class Sqlite {
     const written = [...this.#written.values()];
     this.#written.clear();
     return written.flatMap(({ table, rows, total }) => {
-      const columns = this.#db.selectArrays(
-        `SELECT x.cid, x.name FROM pragma_table_list(?1) t, pragma_table_xinfo(?1) x
-         WHERE t.schema = 'main' AND t.type = 'table' AND x.hidden <> 2 ORDER BY x.cid`,
-        [table],
-      ) as [number, string][];
-      if (!columns.length) return [];
-      const stored = (values: WrittenValue[] | null) => values && columns.map(([i]) => values[i]!);
+      // Not `pragma_table_list()`: an app can have a table with that name.
+      const name = `"${table.replaceAll('"', '""')}"`;
+      if (this.#db.selectObject(`PRAGMA main.table_list(${name})`)?.type !== "table") return [];
+      const columns = this.#db
+        .selectObjects(`PRAGMA main.table_xinfo(${name})`)
+        .filter(({ hidden }) => hidden !== 2);
+      const stored = (values: WrittenValue[] | null) =>
+        values && columns.map(({ cid }) => values[cid as number]!);
       return {
         table,
-        columns: columns.map(([, name]) => name),
+        columns: columns.map(({ name }) => name as string),
         rows: rows.map((row) => ({ ...row, old: stored(row.old), new: stored(row.new) })),
         total,
       };
@@ -192,9 +193,20 @@ export class Sqlite {
    * than one `SELECT`: SQLite then has the origin of only one of them.
    */
   #originsOf(sql: string, { pointer, columnCount }: PreparedStatement): Rows["origins"] {
-    const text = this.#db.selectValue(withViews, [sql]) as string;
-    const isCompound =
-      /\bUNION\b/i.test(text) || (/\bVALUES\b/i.test(text) && /\bSELECT\b/i.test(text));
+    const views = this.#db.selectArrays(
+      "SELECT name, sql FROM sqlite_schema WHERE type = 'view'",
+    ) as [string, string][];
+    // The query, the views that it names, and those that they name.
+    const texts = new Set([sql]);
+    for (const text of texts) {
+      for (const [name, view] of views) if (bare(text).includes(bare(name))) texts.add(view);
+    }
+    const isCompound = [...texts].some(
+      (text) =>
+        /\b(UNION|INTERSECT|EXCEPT)\b/i.test(text) ||
+        // Rows of `VALUES`, each with a query in it.
+        (/\bVALUES\b/i.test(text) && /\bSELECT\b/i.test(text)),
+    );
     return Array.from({ length: columnCount }, (_, i) => {
       const table = capi.sqlite3_column_table_name(pointer!, i);
       const column = capi.sqlite3_column_origin_name(pointer!, i);
@@ -271,7 +283,8 @@ export class Sqlite {
     this.#db.close();
     this.#db = open();
     this.#db.checkRc(capi.sqlite3_deserialize(this.#db.pointer!, "main", copy, size, size, flags));
-    if (this.#watching) this.#hookUp();
+    // The hook is of a connection.
+    if (this.#hook !== undefined) this.watch(true);
   }
 }
 
@@ -285,26 +298,29 @@ const setPreupdateHook = capi.sqlite3_preupdate_hook as unknown as (
 /** The values of the row that SQLite is about to write. */
 function valuesOf(db: number, read: typeof capi.sqlite3_preupdate_old): WrittenValue[] {
   const stack = wasm.pstack.pointer;
-  const at = wasm.pstack.allocPtr() as number;
-  const values = Array.from({ length: capi.sqlite3_preupdate_count(db) }, (_, i) => {
-    // A generated column that is not stored has no value here.
-    if (read(db, i, at)) return null;
-    const value = capi.sqlite3_value_to_js(wasm.peekPtr(at) as number, false);
-    return typeof value === "bigint" ? Number(value) : (value as WrittenValue);
-  });
-  wasm.pstack.restore(stack);
-  return values;
+  try {
+    const at = wasm.pstack.allocPtr() as number;
+    return Array.from({ length: capi.sqlite3_preupdate_count(db) }, (_, i) => {
+      // A generated column that is not stored has no value here.
+      if (read(db, i, at)) return null;
+      const pointer = wasm.peekPtr(at) as number;
+      const value = capi.sqlite3_value_to_js(pointer, false);
+      if (typeof value === "bigint") return Number(value);
+      // It has `null` for a blob without bytes as well.
+      const isEmpty = value === null && capi.sqlite3_value_type(pointer) === capi.SQLITE_BLOB;
+      return isEmpty ? new Uint8Array() : (value as WrittenValue);
+    });
+  } finally {
+    wasm.pstack.restore(stack);
+  }
 }
 
-/** A query, with the views that it reads after it. */
-const withViews = `WITH RECURSIVE used(sql) AS (
-  SELECT ?1 UNION SELECT v.sql FROM used, sqlite_schema v
-  WHERE v.type = 'view' AND instr(lower(used.sql), lower(v.name))
-) SELECT group_concat(sql, ' ') FROM used`;
+/** To find a name in a query, however it is quoted there. */
+const bare = (text: string) => text.replace(/["'`[\]]/g, "").toLowerCase();
 
 // What workerd does not let a query do: start a transaction of its own, or
 // make what is not in the database, and so would stay after `reset()`.
-const leading = /^(\s|--.*\n|\/\*[\s\S]*?\*\/)+/;
+const leading = /^(\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)+/;
 const ofTransaction = /^(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
 const outside =
   /^((AT|DE)TACH\b|CREATE\s+TEMP(ORARY)?\b|CREATE\s+(\w+\s+)+["'`[]?temp["'`\]]?\s*\.)/i;
@@ -339,7 +355,7 @@ function split(sql: string): string[] {
 }
 
 const isComment = (sql: string) =>
-  /^[\s;]*$/.test(sql.replace(/--.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, ""));
+  /^[\s;]*$/.test(sql.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, ""));
 
 function prepare(db: Database, sql: string) {
   try {

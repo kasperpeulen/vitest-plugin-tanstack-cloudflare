@@ -219,7 +219,7 @@ db.query([{ sql: "select token as t from session", params: [], origins: true }])
 ```
 
 - **`watch()`** gives the rows of every transaction that is committed, for each of its queries, with those of triggers and foreign keys. It has the first 100 rows of a table for each statement, and `total` counts them all. It goes on after a reset, and costs nothing when nobody watches.
-- **`origins`** says of which column every column of the result is, whatever name the query gives it. It is `null` for an expression, and for a query with a `UNION`, as SQLite then knows it of one side only. So to hide a secret, hide what is `null` too. A generated column is a column of its own.
+- **`origins`** says of which column every column of the result is, whatever name the query gives it. It is `null` for an expression, and for a query or a view with a `UNION`, `INTERSECT` or `EXCEPT`, as SQLite then knows it of one side only. So to hide a secret, hide what is `null` too. A generated column is a column of its own.
 
 ## How it works
 

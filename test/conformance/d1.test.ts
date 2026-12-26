@@ -108,7 +108,7 @@ test("keeps nothing of a statement that fails", async () => {
 
 test("refuses transactions of its own, and what is outside of the database", async () => {
   const run = (sql: string) => env.DB.prepare(sql).run();
-  for (const sql of ["BEGIN", "/* now */ commit", "SAVEPOINT a", "ROLLBACK"]) {
+  for (const sql of ["BEGIN", "/* now */ commit", "-- now\r\nCOMMIT", "SAVEPOINT a", "ROLLBACK"]) {
     await expect(run(sql), sql).rejects.toThrow("D1_ERROR: To execute a transaction, please use");
   }
   for (const sql of [
