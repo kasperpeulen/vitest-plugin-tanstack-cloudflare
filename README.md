@@ -1,3 +1,174 @@
 # vitest-plugin-tanstack-cloudflare
 
-Run full-stack TanStack Start + Cloudflare Workers apps in Vitest Browser Mode for ultra-fast e2e tests and visual regression testing
+[![CI](https://github.com/kasperpeulen/vitest-plugin-tanstack-cloudflare/actions/workflows/ci.yml/badge.svg)](https://github.com/kasperpeulen/vitest-plugin-tanstack-cloudflare/actions/workflows/ci.yml)
+
+Test a whole [TanStack Start](https://tanstack.com/start) app on [Cloudflare Workers](https://workers.cloudflare.com) in one browser tab: the test, the Worker, its database and the page.
+
+```ts
+test("creates a note", async () => {
+  await env.DB.prepare("insert into users (name) values ('Ada')").run();
+  await renderServer({ url: "/notes/new" });
+
+  await page.getByLabelText("Title").fill("Groceries");
+  await page.getByRole("button", { name: "Create note" }).click();
+
+  await expect.element(page.getByRole("heading", { name: "Groceries" })).toBeInTheDocument();
+  expect(await env.DB.prepare("select title from notes").first("title")).toBe("Groceries");
+});
+```
+
+This is a real request to your Worker, real SQL, HTML of the server that React hydrates, and a real server function behind the button. Nothing is mocked, and nothing runs outside of the tab, so there is no server to start and no state to clean up.
+
+> [!WARNING]
+> Experimental, and not on npm yet.
+
+## How fast
+
+<!-- benchmark -->
+
+## Set up
+
+You need Vite 8.4, [Vitest 5.1 in Browser Mode](https://vitest.dev/guide/browser/) and TanStack Start 1.170 or later.
+
+```ts
+// vitest.config.ts
+import react from "@vitejs/plugin-react";
+import { playwright } from "@vitest/browser-playwright";
+import { tanstackCloudflare } from "vitest-plugin-tanstack-cloudflare";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  // In place of `cloudflare()` and `tanstackStart()` of your vite.config.ts.
+  plugins: [tanstackCloudflare({ d1: { DB: { migrations: "drizzle" } } }), react()],
+  test: {
+    // Test files share a tab. The plugin closes the page and resets the bindings after each test.
+    isolate: false,
+    maxWorkers: "50%",
+    browser: {
+      enabled: true,
+      headless: true,
+      provider: playwright(),
+      instances: [{ browser: "chromium" }],
+    },
+  },
+});
+```
+
+[`examples/notes`](examples/notes) is an app with accounts, notes and 500 tests.
+
+### Options
+
+| Option           | What it is                                                                        |
+| ---------------- | --------------------------------------------------------------------------------- |
+| `main`           | The module of your Worker. Default: TanStack Start's own, or your `src/server.ts` |
+| `d1`             | Databases, with the directory of their migrations, of drizzle-kit or wrangler     |
+| `r2`             | Names of buckets                                                                  |
+| `rateLimits`     | `{ LIMIT: { limit: 10, period: 60 } }`                                            |
+| `durableObjects` | The class that `main` exports, by the name of its binding: `{ ROOM: "Room" }`     |
+| `workflows`      | The same for workflows                                                            |
+| `vars`           | Variables and secrets                                                             |
+| `start`          | The options of `tanstackStart()`                                                  |
+| `mode`           | [`"fidelity"` or `"fast"`](#two-modes)                                            |
+
+For any other binding, assign a fake to `env` in a setup file: `env.IMAGES = …`.
+
+### In a test
+
+From `vitest-plugin-tanstack-cloudflare/test`:
+
+- `renderServer({ url, headers, ssr })` opens a page as a browser does. It resolves once React has rendered it.
+- `handleRequest(url, init)` sends a request to the Worker, with the cookies of the page, and gives you the response.
+- `page` has the locators of Vitest, answered in the document itself instead of over a connection to Playwright.
+- `snapshot()` in a setup file or at the top of a test file: every test starts with the databases as they are now.
+- `runDurableObjectAlarm(stub)` runs the alarm of a Durable Object now.
+- `cleanup()` and `newBrowserContext()` do between two visitors what the plugin does between two tests.
+
+`env` and `exports` of `cloudflare:workers` are the Worker's own, also in a test. `drizzle(env.DB)` works in both.
+
+## Two modes
+
+|                                                       | `fidelity`, the default | `fast`                    |
+| ----------------------------------------------------- | ----------------------- | ------------------------- |
+| Worker, server functions, loaders, cookies, redirects | ✓                       | ✓                         |
+| HTML of the server, hydration, streaming              | ✓                       | with `ssr: true`          |
+| Modules of the app's browser code                     | fresh for every page    | shared within a test file |
+
+Set it with `mode`, or with `TANSTACK_CLOUDFLARE_MODE=fast vitest`. Use fast mode while you work, and fidelity mode in CI: a hydration error only shows there. In both modes React and your app are production builds.
+
+`expect.element()` and `expect.poll()` look again as soon as the document changes, where Vitest waits up to half a second. `watchDom: false` turns that off.
+
+## Screenshots
+
+```ts
+// vitest.vrt.config.ts
+import { screenshots } from "vitest-plugin-tanstack-cloudflare/screenshots";
+import { mergeConfig } from "vitest/config";
+import config from "./vitest.config.ts";
+
+export default mergeConfig(config, { plugins: [screenshots()] });
+```
+
+Now every test that passes also compares the page it leaves open with two references: a phone of 390 pixels wide and a laptop of 1366. Write the references with `vitest run -c vitest.vrt.config.ts -u`.
+
+One pixel that differs fails the test, and that works because every machine renders the same ones:
+
+- Chromium runs in Playwright's `linux/amd64` image, pinned by its digest. The first run starts the container, and it stays up for the next. You need Docker, and on a Mac [host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop) on.
+- Flags of Chromium turn off what depends on the CPU or on the frame before.
+- A capture waits for fonts, images and the page's own reaction to its size, and for nothing else.
+
+Keep the references in [Git LFS](https://git-lfs.com), with this in `.gitattributes`:
+
+```
+**/__screenshots__/**/*.png filter=lfs diff=lfs merge=lfs -text
+```
+
+The [CI of this repository](.github/workflows/ci.yml) keeps the LFS objects in a cache, so a run only downloads new ones, and compares 1000 screenshots on a [Ubicloud](https://www.ubicloud.com) runner with references that were made on a laptop.
+
+## How it works
+
+Vitest runs your tests in Vite's `client` environment. The plugin makes that the environment of your _server_, so a test and the Worker share their modules, `env` included. The browser code of your app gets an environment of its own, that Vite's module runner evaluates in the same tab. TanStack Start's own Vite plugin compiles both.
+
+`renderServer()` has the Worker answer a request, puts the HTML in the document and runs the client entry of the app. The plugin plays the browser in between: it keeps the cookies, follows redirects, and catches the links and forms that would load another page.
+
+What a tab does not have, it adds:
+
+- **D1** is [SQLite in WebAssembly](https://sqlite.org/wasm), in memory. After each test it goes back to a copy of its pages, which takes less than a millisecond.
+- **R2, rate limits, Durable Objects, WebSockets and workflows** are small implementations in [`src/cloudflare`](src/cloudflare). [The same tests](test/conformance) run on them and on `workerd`, with Cloudflare's own Vitest plugin.
+- **`AsyncLocalStorage`** comes from a transform of `await`, and requests that take turns.
+- **`Request` and `Response`** of the server keep the `Cookie` and `Set-Cookie` headers that a browser hides.
+
+## On a real app
+
+I ran it on a copy of a production app with 72 tables, Better Auth, Tailwind, Sentry, a Durable Object for chats and four workflows.
+
+- **11 new scenarios pass, in both modes.** Among them: search in the menu, a login through the form that returns to where you were going, drafts, a photo in R2 that an `<img>` shows and a player reads in pieces, and a login that is refused after ten attempts.
+- **381 of its own 520 tests for `workerd` pass in the tab, unchanged.** The others use what only `workerd` or Node.js has, like the `IMAGES` binding, `Buffer` and `runInDurableObject()`, or replace a module of TanStack Start or the global `window`.
+
+A big app takes seconds to load the first time in a tab: 6 for this one. Its pages take 80 to 500 ms after that.
+
+## Limits
+
+- **Requests take turns.** A tab cannot follow `AsyncLocalStorage` through requests at once. So a request that waits for another one of the page waits forever, and `test.concurrent` does not work.
+- **It is not `workerd`.** Limits on CPU, memory and subrequests are not there, and `meta.rows_read` of D1 counts the rows it returns, not the ones it scans. Packages for Node.js work as far as they work in a browser.
+- **The app cannot leave its origin.** A redirect to another site fails the test.
+- **Workflows do not wait.** A `sleep` is over at once, and a retry has no delay.
+- **`new Request()` in a test file is the browser's**, which drops a `Cookie` header. Use `handleRequest()`.
+- **Only Chromium.** The plugin uses its Navigation API.
+- Queues, KV, Images, Hyperdrive, AI and other bindings are not there yet.
+
+## Work on it
+
+```sh
+pnpm install
+pnpm exec playwright install --only-shell chromium
+pnpm test                            # the bindings, in the tab and in workerd
+pnpm --filter notes test             # 500 tests
+pnpm --filter notes test:screenshots # with 1000 screenshots, in Docker
+pnpm check
+```
+
+## Thanks
+
+The core comes from [`@kasperpeulen/vitest-plugin-rsc`](https://www.npmjs.com/package/@kasperpeulen/vitest-plugin-rsc), which does this for React Server Components, and the locators from [`@kasperpeulen/dom-locators`](https://www.npmjs.com/package/@kasperpeulen/dom-locators), which has code of [Playwright](https://github.com/microsoft/playwright). The code around a page started as that of its plugin for Next.js.
+
+[MIT](LICENSE)

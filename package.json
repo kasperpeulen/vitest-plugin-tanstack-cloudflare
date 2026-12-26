@@ -13,15 +13,14 @@
   ],
   "homepage": "https://github.com/kasperpeulen/vitest-plugin-tanstack-cloudflare#readme",
   "bugs": "https://github.com/kasperpeulen/vitest-plugin-tanstack-cloudflare/issues",
-  "license": "MIT AND Apache-2.0",
+  "license": "MIT",
   "author": "Kasper Peulen",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kasperpeulen/vitest-plugin-tanstack-cloudflare.git"
   },
   "files": [
-    "dist",
-    "NOTICE"
+    "dist"
   ],
   "type": "module",
   "exports": {
