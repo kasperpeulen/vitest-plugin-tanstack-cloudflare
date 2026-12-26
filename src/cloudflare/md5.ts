@@ -1,4 +1,4 @@
-// R2's etag is an MD5, which Web Crypto does not have. RFC 1321.
+// R2's etag is an MD5. Web Crypto has none, where a Worker's has. RFC 1321.
 const shifts = [
   [7, 12, 17, 22],
   [5, 9, 14, 20],
@@ -7,7 +7,7 @@ const shifts = [
 ];
 const sines = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32));
 
-export function md5(bytes: Uint8Array): string {
+export function md5(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   const padded = new Uint8Array(((bytes.length + 72) >> 6) << 6);
   padded.set(bytes);
   padded[bytes.length] = 0x80;
@@ -30,5 +30,5 @@ export function md5(bytes: Uint8Array): string {
   }
   const digest = new DataView(new ArrayBuffer(16));
   state.forEach((value, i) => digest.setInt32(i * 4, value, true));
-  return Array.from(new Uint8Array(digest.buffer), (b) => b.toString(16).padStart(2, "0")).join("");
+  return new Uint8Array(digest.buffer);
 }

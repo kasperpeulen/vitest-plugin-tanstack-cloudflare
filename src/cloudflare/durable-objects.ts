@@ -47,7 +47,7 @@ export async function runDurableObjectAlarm(object: object): Promise<boolean> {
   return true;
 }
 
-const hex = (text: string) => md5(new TextEncoder().encode(text));
+const hex = (text: string) => md5(new TextEncoder().encode(text)).toHex();
 
 export class DurableObjectNamespace {
   readonly #name: string;

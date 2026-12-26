@@ -82,3 +82,9 @@ test("exports its entrypoints to itself", async () => {
   expect(await Greeter.greet("Ada")).toBe("Hello Ada");
   expect(await (await Greeter.fetch("https://greeter/x")).text()).toBe("greeter /x");
 });
+
+test("digests MD5", async () => {
+  const bytes = new TextEncoder().encode("-ada-").subarray(1, 4);
+  const digest = await crypto.subtle.digest("MD5", bytes);
+  expect(new Uint8Array(digest).toHex()).toBe("8c8d357b5e872bbacd45197626bd5759");
+});

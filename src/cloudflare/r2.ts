@@ -122,7 +122,7 @@ export class R2Bucket {
     const bytes = await toBytes(value);
     const conditional = options.onlyIf as R2Conditional | Headers | undefined;
     if (conditional && !matches(this.#objects.get(key), conditional)) return null;
-    return this.store(key, bytes, md5(bytes), options);
+    return this.store(key, bytes, md5(bytes).toHex(), options);
   }
 
   /** For a multipart upload, which has an etag of its own. */
@@ -218,7 +218,7 @@ class R2MultipartUpload {
   async uploadPart(partNumber: number, value: unknown) {
     this.#open("uploadPart");
     const bytes = await toBytes(value);
-    const etag = md5(bytes);
+    const etag = md5(bytes).toHex();
     this.#parts.set(partNumber, { etag, bytes });
     return { partNumber, etag };
   }
@@ -235,7 +235,7 @@ class R2MultipartUpload {
     this.#options = undefined;
     const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
     const digests = uploaded.map(({ etag }) => etag.match(/../g)!.map((hex) => parseInt(hex, 16)));
-    const etag = `${md5(new Uint8Array(digests.flat()))}-${parts.length}`;
+    const etag = `${md5(new Uint8Array(digests.flat())).toHex()}-${parts.length}`;
     return this.#bucket.store(this.key, bytes, etag, options);
   }
 

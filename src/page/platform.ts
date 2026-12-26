@@ -1,4 +1,5 @@
 import { asyncFunctionHooks } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage";
+import { md5 } from "../cloudflare/md5.ts";
 import { WebSocketPair, WebSocketRequestResponsePair } from "../cloudflare/web-sockets.ts";
 import { registry } from "./registry.ts";
 
@@ -114,3 +115,14 @@ registry.Response = ServerResponse;
 registry.asyncFunctionHooks = asyncFunctionHooks;
 
 Object.assign(globalThis, { WebSocketPair, WebSocketRequestResponsePair });
+
+// Web Crypto of a Worker has MD5 too.
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+crypto.subtle.digest = async (algorithm, data) => {
+  const { name } = typeof algorithm === "string" ? { name: algorithm } : algorithm;
+  if (name.toUpperCase() !== "MD5") return digest(algorithm, data);
+  const bytes = ArrayBuffer.isView(data)
+    ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    : new Uint8Array(data);
+  return md5(bytes).buffer;
+};
