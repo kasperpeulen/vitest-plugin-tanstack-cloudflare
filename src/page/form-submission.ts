@@ -1,10 +1,6 @@
-// A form that the browser submits itself, without Next's router or React:
-// what its navigation has is the entries of the form, not the body the
-// browser would send. The body is in the encoding that the form asks for, as
-// a browser encodes it. For a form of a Server Action without JavaScript
-// React asks for `multipart/form-data`. The default of HTML is
-// `application/x-www-form-urlencoded`, which Next's server takes for a form
-// that is no Server Action.
+// A form that the browser submits itself, without React: what its navigation
+// has is the entries of the form, not the body the browser would send. The body
+// is in the encoding that the form asks for, as a browser encodes it.
 
 /**
  * The encoding of a submission whose navigation `source` is: the
@@ -22,8 +18,7 @@ export function enctypeOf(source: Element | null): string {
 
 /**
  * The body of a form with the entries of `formData`, in the encoding
- * `enctype`. A `Blob` with the type as a browser sends it, without a charset:
- * Next's server tells a form from a Server Action by the exact type.
+ * `enctype`. A `Blob` with the type as a browser sends it, without a charset.
  */
 export function formBody(formData: FormData, enctype: string): FormData | Blob {
   if (enctype === "multipart/form-data") return formData;

@@ -1,5 +1,12 @@
 import { expect, test, vi } from "vitest";
-import { handleRequest, renderServer } from "vitest-plugin-tanstack-cloudflare/test";
+import {
+  cleanup,
+  handleRequest,
+  newBrowserContext,
+  renderServer,
+} from "vitest-plugin-tanstack-cloudflare/test";
+// @ts-expect-error: its types are of a Worker, and those here of a browser.
+import { env } from "cloudflare:workers";
 
 const json = async (url: string) => (await handleRequest(url)).json() as Promise<unknown>;
 
@@ -59,6 +66,21 @@ test("shows a script nothing of a redirect that it does not follow", async () =>
   await renderServer({ url: "/" });
   const { type, status, headers } = await fetch("/api/leave", { redirect: "manual" });
   expect([type, status, [...headers]]).toEqual(["opaqueredirect", 0, []]);
+});
+
+test("lets go of a response that never ends, with the page", async () => {
+  await handleRequest("/api/endless");
+  const start = performance.now();
+  await cleanup();
+  expect(performance.now() - start).toBeLessThan(1000);
+});
+
+test("keeps the bindings for another visitor, who has no cookies", async () => {
+  await env.MEDIA.put("from", "the first");
+  document.cookie = "a=1";
+  await newBrowserContext();
+  expect(document.cookie).toBe("");
+  expect(await (await env.MEDIA.get("from"))?.text()).toBe("the first");
 });
 
 test("answers 500 for a handler that throws, and logs why", async () => {

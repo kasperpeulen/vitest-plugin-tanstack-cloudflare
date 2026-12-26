@@ -98,13 +98,17 @@ async function handle(request: Request): Promise<Handled> {
   return { response: new registry.Response(body, { status, statusText, headers }), finished };
 }
 
+// The bodies that the server still writes.
+const writing = new Set<ReadableStreamDefaultReader<Uint8Array>>();
+
 /**
  * The body of a response, read to its end also when nobody reads it, like the
  * one of a redirect: the server writes all of it, and the next request waits.
  */
 function drained({ body }: Response): { body: ReadableStream | null; written: Promise<unknown> } {
   if (!body) return { body, written: Promise.resolve() };
-  const reader = body.getReader();
+  const reader = body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+  writing.add(reader);
   let written!: Promise<void>;
   const copy = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -118,6 +122,8 @@ function drained({ body }: Response): { body: ReadableStream | null; written: Pr
           controller.close();
         } catch (error) {
           controller.error(error);
+        } finally {
+          writing.delete(reader);
         }
       })();
     },
@@ -131,6 +137,8 @@ function drained({ body }: Response): { body: ReadableStream | null; written: Pr
 /** Ends the requests of a test: waits for those the server handles, and drops the others. */
 export async function settleRequests(): Promise<void> {
   generation++;
+  // Nobody reads on, as when a browser leaves the page.
+  for (const reader of writing) reader.cancel().catch(() => {});
   await queue;
   resetAsyncLocalStorage();
 }

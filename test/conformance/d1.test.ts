@@ -87,7 +87,7 @@ test("deletes what refers to a row, and searches text", async () => {
 
 test("runs statements line by line, and says how many", async () => {
   const { count } = await db.exec(
-    "INSERT INTO people (name) VALUES ('Ada')\nINSERT INTO people (name) VALUES ('Grace')",
+    "INSERT INTO people (name) VALUES ('Ada')\n\nINSERT INTO people (name) VALUES ('Grace')\n",
   );
   expect(count).toBe(2);
 });

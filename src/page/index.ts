@@ -70,17 +70,22 @@ export function handleRequest(input: RequestInfo | URL, init?: RequestInit): Pro
   });
 }
 
-/** Leaves the page, closes the browser context, and resets the bindings. */
+/**
+ * Another visitor: leaves the page, and opens a browser context without
+ * cookies and with an empty storage. The databases and other bindings stay.
+ */
+export async function newBrowserContext(): Promise<void> {
+  await leavePage();
+  closeContext();
+  forgetElements();
+  openContext();
+}
+
+/** What the plugin does after every test: leaves the page and the browser context, and resets the bindings. */
 export async function cleanup(): Promise<void> {
   await leavePage();
   await backgroundWork();
   closeContext();
   forgetElements();
   resetBindings();
-}
-
-/** Opens an empty browser context: no cookies, empty storage. The plugin does before every test. */
-export async function newBrowserContext(): Promise<void> {
-  await cleanup();
-  openContext();
 }

@@ -41,11 +41,6 @@ export class Sqlite {
 
   constructor() {
     this.#db.exec("PRAGMA foreign_keys = ON");
-    this.limit();
-  }
-
-  /** From now on, what D1 refuses is refused here. Not for the migrations: those of a file. */
-  limit(): void {
     for (const [id, value] of limits) capi.sqlite3_limit(this.#db.pointer!, id, value);
   }
 

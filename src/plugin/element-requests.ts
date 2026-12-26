@@ -11,7 +11,7 @@ import { answerPath, isOfDevServer, streamPath, tabCookie } from "../page/elemen
 
 const elements = new Set(["image", "video", "audio", "track", "font", "object", "embed"]);
 
-export function elementRequests(): Plugin {
+export function elementRequests(sources: string): Plugin {
   const tabs = new Map<string, ServerResponse>();
   const waiting = new Map<string, { tab: string; answer: ServerResponse }>();
   let last = 0;
@@ -39,9 +39,9 @@ export function elementRequests(): Plugin {
           const id = url.searchParams.get("id")!;
           const asked = waiting.get(id);
           if (asked?.tab !== url.searchParams.get("tab")) return void response.writeHead(404).end();
-          waiting.delete(id);
-          const { answer } = asked;
           const headers = JSON.parse(String(request.headers["x-headers"])) as object;
+          const { answer } = asked;
+          waiting.delete(id);
           // Another test can have something else at the same URL: see `forgetElements()` too.
           answer.writeHead(Number(url.searchParams.get("status")), {
             ...headers,
@@ -55,7 +55,7 @@ export function elementRequests(): Plugin {
         const tab = new RegExp(`${tabCookie}=([^;]+)`).exec(cookie)?.[1] ?? "";
         const stream = tabs.get(tab);
         if (!stream || !elements.has(String(destination))) return next();
-        if (isOfDevServer(url.pathname) || isPublic(url.pathname)) return next();
+        if (isOfDevServer(url.pathname, sources) || isPublic(url.pathname)) return next();
         const id = String(++last);
         waiting.set(id, { tab, answer: response });
         response.on("close", () => waiting.delete(id));

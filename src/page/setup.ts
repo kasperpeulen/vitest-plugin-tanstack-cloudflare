@@ -38,6 +38,9 @@ if (options.speedFeatures.watchDom) {
 }
 
 // Also before a test: Vitest skips the other `afterEach` hooks when one throws.
-beforeEach(() => newBrowserContext());
+beforeEach(async () => {
+  await cleanup();
+  await newBrowserContext();
+});
 afterEach(() => cleanup());
 afterAll(() => page.leaveKeptApp());

@@ -33,8 +33,8 @@ function isResponsive(image: HTMLImageElement) {
   return image.srcset !== "" || sourcesOf(image).some((source) => source.srcset !== "");
 }
 
-// Loaded and decoded: next/image decodes asynchronously, so a frame drawn
-// right after the load can still show nothing where the image is.
+// Loaded and decoded: with `decoding="async"` a frame drawn right after the
+// load can still show nothing where the image is.
 async function waitForImage(image: HTMLImageElement) {
   if (!image.complete) {
     await new Promise<void>((resolve) => {
@@ -101,8 +101,7 @@ export async function waitForAssets(widthChanged: boolean) {
   // An image with a srcset picks a source for a new width some frames later,
   // and a capture before that shows none. Setting the attribute again makes it
   // pick now; it loads in a microtask. The source may come from the memory
-  // cache, complete at once but not decoded: next/image decodes
-  // asynchronously, and the next frame would show nothing where it is.
+  // cache, complete at once but not decoded.
   if (widthChanged && responsiveImages.length > 0) {
     for (const image of responsiveImages) {
       for (const element of [image, ...sourcesOf(image)]) {

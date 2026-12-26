@@ -33,8 +33,8 @@ const states = new WeakMap<object, () => Promise<DurableObjectState>>();
 
 /**
  * Runs the alarm of a Durable Object now, if it has set one, and says whether
- * it had. An alarm never goes off by itself, so no test waits for one, or
- * gets the one of another. As in `cloudflare:test`.
+ * it had, as `cloudflare:test` does. Here an alarm never goes off by itself,
+ * so no test waits for one, or gets the one of another.
  */
 export async function runDurableObjectAlarm(object: object): Promise<boolean> {
   const open = states.get(object);

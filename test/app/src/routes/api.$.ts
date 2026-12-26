@@ -50,6 +50,10 @@ export const Route = createFileRoute("/api/$")({
             });
           case "store-inner":
             return new Response("ok");
+          case "endless":
+            return new Response(
+              new ReadableStream({ start: (it) => it.enqueue(new Uint8Array(1)) }),
+            );
           case "outer":
             return fetch(new URL("/api/later", url));
           case "private":

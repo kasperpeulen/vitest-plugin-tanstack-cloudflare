@@ -95,7 +95,7 @@ export async function loadDocument(
   after?: HistoryEntry,
   inKeptApp = false,
 ): Promise<() => void> {
-  leaveDocument();
+  unloadDocument();
 
   // What was here before the page. Everything else is the page's to lose.
   const runnerUrl = window.location.href;
@@ -228,13 +228,11 @@ function forgetProperties(targets: object[], keep: Set<PropertyKey>[]): void {
 }
 
 // Leaves the page that is there, if any. Once, also when it throws.
-function leaveDocument(): void {
+export function unloadDocument(): void {
   const leave = unload;
   unload = undefined;
   leave?.();
 }
-
-export const unloadDocument = leaveDocument;
 
 /** Takes back what a kept app left in the document, once the app is left. */
 export function unloadKeptApp(): void {

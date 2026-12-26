@@ -1,5 +1,5 @@
 /// <reference path="./virtual.d.ts" />
-import publicFiles from "virtual:tanstack-cloudflare/public-files";
+import { publicFiles, sources } from "virtual:tanstack-cloudflare/files";
 import { isOfDevServer } from "./element-protocol.ts";
 import { PageStore } from "./page-store.ts";
 import { registry } from "./registry.ts";
@@ -17,7 +17,7 @@ export const nativeFetch: typeof fetch = globalThis.fetch.bind(globalThis);
  */
 export function isAppUrl(url: URL): boolean {
   if (url.host !== window.location.host || !/^(http|ws)s?:$/.test(url.protocol)) return false;
-  return !isOfDevServer(url.pathname) && !publicFiles.includes(decodeURI(url.pathname));
+  return !isOfDevServer(url.pathname, sources) && !publicFiles.includes(decodeURI(url.pathname));
 }
 
 // A page of another origin is not the app's: a browser would leave the app for

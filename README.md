@@ -18,7 +18,7 @@ test("signs up", async () => {
 });
 ```
 
-This is a real request to your Worker, real SQL, HTML of the server that React hydrates, and a real server function behind the button. Nothing is mocked, and nothing runs outside of the tab, so there is no server to start and no state to clean up.
+This is a real request to your Worker, real SQL, HTML of the server that React hydrates, and a real server function behind the button. The app has no mocks, and nothing runs outside of the tab, so there is no server to start and no database to empty.
 
 > [!WARNING]
 > Experimental, and not on npm yet.
@@ -79,10 +79,11 @@ From `vitest-plugin-tanstack-cloudflare/test`:
 
 - `renderServer({ url, headers, ssr })` opens a page as a browser does. It resolves once React has rendered it.
 - `handleRequest(url, init)` sends a request to the Worker, with the cookies of the page, and gives you the response.
-- `page` has the locators of Vitest, answered in the document itself instead of over a connection to Playwright.
+- `page` has the locators of Vitest, answered in the document itself instead of over a connection to Playwright. Its clicks and keys are [events that a script dispatches](https://www.npmjs.com/package/@kasperpeulen/dom-locators). For those of a real mouse, use `page` of `vitest/browser`, which is slower.
 - `snapshot()` in a setup file or at the top of a test file: every test of the file starts with the databases and `env` as they are now.
 - `runDurableObjectAlarm(stub)` runs the alarm of a Durable Object now.
-- `cleanup()` and `newBrowserContext()` do between two visitors what the plugin does between two tests.
+- `newBrowserContext()` is another visitor, without cookies and with an empty storage. The databases stay.
+- `cleanup()` does what the plugin does after every test: it closes the page and resets the bindings.
 
 `env` and `exports` of `cloudflare:workers` are the Worker's own, also in a test. `drizzle(env.DB)` works in both.
 
@@ -150,12 +151,15 @@ A big app takes seconds to load the first time in a tab: 6 for this one. Its pag
 
 ## Limits
 
-- **Requests take turns.** A tab cannot follow `AsyncLocalStorage` through requests at once. So a request that waits for another one of the page waits forever, and `test.concurrent` does not work.
+- **Requests take turns.** A tab cannot follow `AsyncLocalStorage` through requests at once. So a request that waits for another one of the page waits forever, a response that stays open holds up the next one for 5 seconds, and `test.concurrent` does not work.
+- **The Worker gets what `fetch`, `WebSocket`, links, forms and elements like `<img>` ask for.** `XMLHttpRequest`, `EventSource`, `sendBeacon()` and an `<iframe>` get to Vite's dev server.
+- **A `fetch` of the Worker to another site is the tab's**, so CORS counts. Mock such a service, with [MSW](https://mswjs.io) or a spy on `fetch`.
+- **What a module of the Worker keeps in a variable stays** for the next test, as in an isolate of Cloudflare.
 - **The page shows once the server has written all of its HTML**, so a test does not see it stream in.
 - **The tab has one history.** `history.back()` past the first page of a test gets to those of the tests before it.
 - **It is not `workerd`.** Limits on CPU, memory and subrequests are not there, and `meta.rows_read` of D1 counts the rows it returns, not the ones it scans. Packages for Node.js work as far as they work in a browser.
 - **The app cannot leave its origin.** A redirect to another site fails the test.
-- **Workflows do not wait.** A `sleep` is over at once, and a retry has no delay.
+- **Nothing waits for a clock.** The `sleep` of a workflow is over at once, a retry has no delay, and an alarm of a Durable Object only goes off with `runDurableObjectAlarm()`.
 - **`new Request()` in a test file is the browser's**, which drops a `Cookie` header. Use `handleRequest()`.
 - **Only Chromium.** The plugin uses its Navigation API.
 - Queues, KV, Images, Hyperdrive, AI and other bindings are not there yet.

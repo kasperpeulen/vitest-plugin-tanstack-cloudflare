@@ -42,7 +42,7 @@ export class D1Database {
   }
 
   async exec(query: string) {
-    const lines = query.trim().split("\n");
+    const lines = query.split("\n").filter((line) => line.trim());
     const results = this.query(
       lines.map((sql) => ({ sql, params: [] })),
       (message) => `D1_EXEC_ERROR: Error in line 1: ${lines[0]}: ${message}`,

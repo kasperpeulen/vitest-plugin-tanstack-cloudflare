@@ -118,6 +118,10 @@ export function connectWebSockets(
   }
   class AppWebSocket extends EventTarget {
     readonly url: string;
+    readonly CONNECTING = native.CONNECTING;
+    readonly OPEN = native.OPEN;
+    readonly CLOSING = native.CLOSING;
+    readonly CLOSED = native.CLOSED;
     readyState: number = native.CONNECTING;
     readonly protocol = "";
     readonly extensions = "";

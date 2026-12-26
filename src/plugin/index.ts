@@ -44,7 +44,7 @@ const asyncHooks = fileURLToPath(
 );
 
 const OPTIONS = "virtual:tanstack-cloudflare/options";
-const PUBLIC_FILES = "virtual:tanstack-cloudflare/public-files";
+const FILES = "virtual:tanstack-cloudflare/files";
 const MAIN = "virtual:tanstack-cloudflare/main";
 const CLIENT = "virtual:tanstack-cloudflare/client";
 const SERVER_ENTRY = "virtual:tanstack-start-server-entry";
@@ -73,7 +73,7 @@ const startPackages = [
 export function tanstackCloudflare(options: Options = {}): PluginOption {
   return [
     corePlugins(),
-    elementRequests(),
+    elementRequests(sourcesOf(options)),
     page(options),
     renameEnvironments(tanstackStart(options.start)),
     serverEnv(),
@@ -82,6 +82,8 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
     missingPackages(),
   ];
 }
+
+const sourcesOf = ({ start }: Options) => start?.srcDirectory ?? "src";
 
 function page(options: Options): Plugin {
   let root = process.cwd();
@@ -93,7 +95,7 @@ function page(options: Options): Plugin {
       root = path.resolve(config.root ?? process.cwd());
       // React and every other package run what they run on a deployment.
       process.env.NODE_ENV = "production";
-      const sources = `${options.start?.srcDirectory ?? "src"}/**/*.{ts,tsx,js,jsx}`;
+      const sources = `${sourcesOf(options)}/**/*.{ts,tsx,js,jsx}`;
       // Before those of the project: their hooks after a test, which run in
       // reverse, still have its page.
       const test = ((config as { test?: { setupFiles?: string | string[] } }).test ??= {});
@@ -148,7 +150,7 @@ function page(options: Options): Plugin {
     resolveId: {
       order: "pre",
       handler(id, importer) {
-        if ([OPTIONS, MAIN, PUBLIC_FILES].includes(id)) return `\0${id}`;
+        if ([OPTIONS, MAIN, FILES].includes(id)) return `\0${id}`;
         // A file of this package under one URL. Vite adds the version of the
         // dependencies to some imports of a file in `node_modules`, which
         // would give the bindings of the test and the Worker's a copy each.
@@ -178,7 +180,8 @@ function page(options: Options): Plugin {
         return `export * from ${JSON.stringify(main)};\nexport { default } from ${JSON.stringify(main)};`;
       }
       if (id === `\0${OPTIONS}`) return optionsModule(options, root);
-      if (id === `\0${PUBLIC_FILES}`) return publicFilesModule(this.environment.config.publicDir);
+      if (id === `\0${FILES}`)
+        return filesModule(this.environment.config.publicDir, sourcesOf(options));
       if (id === `\0${START_MANIFEST}`) {
         return "export const tsrStartManifest = () => ({ routes: {} });";
       }
@@ -234,7 +237,9 @@ function migrationsIn(directory: string): string[] {
     });
 }
 
-function publicFilesModule(directory: string): string {
+function filesModule(directory: string, sources: string): string {
   const files = existsSync(directory) ? readdirSync(directory, { recursive: true }) : [];
-  return `export default ${JSON.stringify(files.map((file) => `/${normalizePath(String(file))}`))};`;
+  const paths = files.map((file) => `/${normalizePath(String(file))}`);
+  return `export const publicFiles = ${JSON.stringify(paths)};
+export const sources = ${JSON.stringify(sources)};`;
 }

@@ -7,10 +7,11 @@ declare module "virtual:tanstack-cloudflare/options" {
   export default options;
 }
 
-declare module "virtual:tanstack-cloudflare/public-files" {
+declare module "virtual:tanstack-cloudflare/files" {
   /** The paths of the files of `public/`, which the dev server serves. */
-  const files: string[];
-  export default files;
+  export const publicFiles: string[];
+  /** The directory of the app's sources, from the root. */
+  export const sources: string;
 }
 
 declare module "virtual:tanstack-cloudflare/main" {
