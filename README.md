@@ -181,6 +181,7 @@ This works with `vite dev`, and `vite build` makes it a directory of files, for 
 - **Everyone can read what is in the build**: the code of your Worker, its migrations and the `vars`. Give it made-up values, and put it behind a login if the code is not public.
 - **It has to be at the root of its domain**, as the app is, and at `https:` or `localhost`.
 - **A Service Worker** passes what an `<img>`, a `<video>` or a font asks for to the page that shows it, and the app's Worker answers there. A page has only one Service Worker, so another one, like that of MSW, does not go with it.
+- **In Safari, frames that ask for one URL at the same time get one image**, that of the first frame. So give a photo that differs between two of them another name.
 - **Keep `await renderServer()` out of the top level of a module.** In a build, what the app loads later can wait for that module.
 - **Caching:** the names of the files in `assets/` have a hash, so browsers can keep those forever. Serve the rest with `no-cache`.
 - **A build tool with a Vite environment of its own** for its pages, like Turbobook, gives its name as `serverEnvironment`. The app's browser code is built before it, and its files come with those of that environment.
