@@ -113,7 +113,7 @@ export function closeContext(): void {
 // The server's `fetch`. A request to the app itself is one the server makes
 // while it handles another: it has no cookies of the browser, and does not
 // wait in its queue. A test that replaces the global `fetch` means this one.
-registry.fetch = async (input, init) => {
+registry.serverFetch = async (input, init) => {
   if (globalThis.fetch !== contextFetch && globalThis.fetch !== pageFetchAtStart) {
     return globalThis.fetch(input, init);
   }

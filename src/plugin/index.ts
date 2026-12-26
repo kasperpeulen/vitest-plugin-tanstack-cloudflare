@@ -15,6 +15,7 @@ import type { Bindings } from "../cloudflare/bindings.ts";
 import { APP, renameEnvironments, SERVER } from "./environments.ts";
 import { cachedStyles } from "./cached-styles.ts";
 import { corePlugins } from "./core.ts";
+import { bundledRouter, dependencySourceMaps } from "./dependencies.ts";
 import { elementRequests } from "./element-requests.ts";
 import { resolveSpeedFeatures, type ModeOptions } from "./mode.ts";
 
@@ -58,7 +59,6 @@ const startPackages = [
   "virtual:tanstack-start-client-entry",
   SERVER_ENTRY,
   "@tanstack/react-start",
-  "@tanstack/react-router",
   "@tanstack/start-client-core",
   "@tanstack/start-server-core",
   "@tanstack/start-storage-context",
@@ -82,6 +82,8 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
     serverStyles(),
     serverCode(),
     missingPackages(),
+    dependencySourceMaps(),
+    bundledRouter(),
   ];
 }
 
@@ -130,8 +132,15 @@ function page(options: Options): Plugin {
               noDiscovery: false,
               rolldownOptions: {
                 plugins: [optimizerPlugin()],
-                // Vite keys its cache on these, and not on the plugins.
-                transform: { define: serverCodeKey },
+                transform: {
+                  define: {
+                    // Vite keys its cache on this, and not on the plugins.
+                    ...serverCodeKey,
+                    // Vitest has Vite leave it in, and with it all of React's
+                    // builds for development.
+                    "process.env.NODE_ENV": '"production"',
+                  },
+                },
               },
               entries: [sources],
               exclude: [

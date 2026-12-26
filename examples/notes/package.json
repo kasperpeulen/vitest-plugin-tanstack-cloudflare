@@ -14,8 +14,8 @@
     "dev": "vite dev",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:screenshots": "vitest run -c vitest.vrt.config.ts",
+    "test": "NODE_COMPILE_CACHE=node_modules/.cache/node vitest run",
+    "test:screenshots": "NODE_COMPILE_CACHE=node_modules/.cache/node vitest run -c vitest.vrt.config.ts",
     "test:playwright": "vite build && playwright test"
   },
   "dependencies": {

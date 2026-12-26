@@ -1,13 +1,13 @@
 import {
   checkFetchedModules,
   createEnvironmentRunner,
-  fetchModulesAhead,
   forgetHeardVersions,
   versionOfModules,
 } from "@kasperpeulen/vitest-plugin-rsc/internal/utils";
 import type { EvaluatedModuleNode, ModuleRunner } from "vite/module-runner";
 import { forgetElements, imagesLoaded } from "./answered-elements.ts";
 import { sendRequest } from "./app-requests.ts";
+import { BROWSER, CLIENT, ENTRY } from "./browser-code.ts";
 import {
   emptyDocument,
   loadDocument,
@@ -23,10 +23,6 @@ import { settleRequests } from "./server.ts";
 // The page of the app that is open in this document, from the request of its
 // document until it is left. A page load makes it part by part, and leaving it
 // takes those back, the last part first. After page.ts of e2e-stories.
-
-const BROWSER = "react_client";
-const CLIENT = "/@id/virtual:tanstack-cloudflare/client";
-const ENTRY = "/@id/virtual:tanstack-start-client-entry";
 
 type Client = typeof import("../browser/client.ts");
 
@@ -63,11 +59,6 @@ function releaseAll(releases: (() => void)[]): void {
     }
   }
   if (failed) throw failed.error;
-}
-
-/** Fetches the app's browser code for the first page, which would wait for it. */
-export async function fetchAppAhead(): Promise<void> {
-  await Promise.all([CLIENT, ENTRY].map((id) => fetchModulesAhead(BROWSER, id)));
 }
 
 // The page of the latest load, from its first line until it is left.

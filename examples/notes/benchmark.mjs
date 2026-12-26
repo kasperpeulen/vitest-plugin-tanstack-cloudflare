@@ -22,7 +22,12 @@ const chosen = names.length ? names : Object.keys(runs);
 
 function run({ command, mode }) {
   const start = performance.now();
-  const env = { ...process.env, TANSTACK_CLOUDFLARE_MODE: mode ?? "" };
+  const env = {
+    ...process.env,
+    TANSTACK_CLOUDFLARE_MODE: mode ?? "",
+    // As in the scripts of package.json, and for Playwright too.
+    NODE_COMPILE_CACHE: "node_modules/.cache/node",
+  };
   const { status, signal, stdout, stderr } = spawnSync("pnpm", ["exec", ...command], {
     env,
     encoding: "utf8",

@@ -124,3 +124,10 @@ test("shows a file of public/ in an <img>, which the Worker does not have", asyn
   image.src = "/dot.svg";
   await expect.poll(() => image.naturalWidth).toBe(20);
 });
+
+test("has one copy of TanStack Router: the bundle, and no file next to it", () => {
+  const files = performance.getEntriesByType("resource").map(({ name }) => name);
+  expect(files.filter((file) => /react-router/.test(file))).not.toEqual([]);
+  const separate = /node_modules\/(@tanstack\/(react-router|router-core|history)|seroval)\/dist/;
+  expect(files.filter((file) => separate.test(file))).toEqual([]);
+});

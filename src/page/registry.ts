@@ -14,8 +14,9 @@ export interface Registry {
   /** A `Request` and `Response` that keep the headers a browser drops. */
   Request: typeof Request;
   Response: typeof Response;
-  /** The `fetch` of the server's code. */
+  /** The `fetch` of the server's code, which calls `serverFetch` of browser-context.ts. */
   fetch: typeof fetch;
+  serverFetch: typeof fetch;
   /** What the server's async functions are compiled to call: see asyncFunctions() of the plugin. */
   asyncFunctionHooks: unknown;
   speedFeatures: SpeedFeatures;

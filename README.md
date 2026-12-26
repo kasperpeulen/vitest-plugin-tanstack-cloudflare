@@ -21,7 +21,8 @@ test("signs up", async () => {
 This is a real request to your Worker, real SQL, HTML of the server that React hydrates, and a real server function behind the button. The app has no mocks, and nothing runs outside of the tab, so there is no server to start and no database to empty.
 
 > [!WARNING]
-> Experimental, and not on npm yet.
+> Experimental, and not on npm yet. Install the latest commit of `main`:
+> `pnpm add -D https://pkg.pr.new/kasperpeulen/vitest-plugin-tanstack-cloudflare@main`
 
 ## How fast
 
@@ -70,6 +71,8 @@ export default defineConfig({
   },
 });
 ```
+
+Run it as `NODE_COMPILE_CACHE=node_modules/.cache/node vitest`: Node.js then keeps the compiled code of Vitest and Vite, and every start takes 0.1 s less.
 
 [`examples/notes`](examples/notes) is an app with accounts, notes and 500 tests.
 
@@ -163,7 +166,7 @@ Vitest runs your tests in Vite's `client` environment. The plugin makes that the
 What a tab does not have, it adds:
 
 - **D1** is [SQLite in WebAssembly](https://sqlite.org/wasm), in memory. After each test it goes back to a copy of its pages, which takes less than a millisecond.
-- **R2, rate limits, Durable Objects, WebSockets and workflows** are small implementations in [`src/cloudflare`](src/cloudflare). [The same tests](test/conformance) run on them and on `workerd`, with Cloudflare's own Vitest plugin.
+- **R2, rate limits, Durable Objects, WebSockets and workflows** are small implementations in [`src/cloudflare`](src/cloudflare). [The same tests](test/conformance) run on them and on `workerd`, with Cloudflare's own Vitest plugin. One thing differs on purpose: the period of a rate limit starts with the first call, and not by the clock, so a test cannot run into the next one.
 - **`AsyncLocalStorage`** comes from a transform of `await`, and requests that take turns.
 - **`Request` and `Response`** of the server keep the `Cookie` and `Set-Cookie` headers that a browser hides.
 

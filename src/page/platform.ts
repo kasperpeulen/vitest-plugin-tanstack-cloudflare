@@ -112,6 +112,9 @@ class ServerResponse extends NativeResponse {
 
 registry.Request = ServerRequest;
 registry.Response = ServerResponse;
+// A module of the server can keep `fetch` as it loads, which can be before
+// browser-context.ts has.
+registry.fetch = (input, init) => registry.serverFetch(input, init);
 registry.asyncFunctionHooks = asyncFunctionHooks;
 
 Object.assign(globalThis, { WebSocketPair, WebSocketRequestResponsePair });

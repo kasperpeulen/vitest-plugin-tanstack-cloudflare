@@ -48,7 +48,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "test": "vitest run -c test/vitest.config.ts",
+    "test": "NODE_COMPILE_CACHE=node_modules/.cache/node vitest run -c test/vitest.config.ts",
     "check": "oxfmt --check && oxlint --deny-warnings && tsc && tsc -p test && pnpm --filter notes typecheck",
     "fix": "oxfmt && oxlint --fix",
     "prepack": "tsdown"
