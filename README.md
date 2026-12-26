@@ -182,6 +182,7 @@ void open();
 
 This works with `vite dev`, and `vite build` makes it a directory of files, for any static host: the Worker, its migrations and SQLite are in it. [`test/static`](test/static) builds one, and opens it in Chromium and WebKit.
 
+- **The first page brings all code of the Worker**, in one file, as on Cloudflare. Every next page is there without a request, except for its images and styles.
 - **Everyone can read what is in the build**: the code of your Worker, its migrations and the `vars`. Give it made-up values, and put it behind a login if the code is not public.
 - **Give it a domain of its own**, at `https:` or `localhost`. A page takes the URL of the app that it shows, like `/profile`, and a reload asks the static host for a file with that name.
 - **What is in `assets/` or `public/` is a file, and any other URL is the app's.** So do not have your build put images, fonts or stylesheets elsewhere.

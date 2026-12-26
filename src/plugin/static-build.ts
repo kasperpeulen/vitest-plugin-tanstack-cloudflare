@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { toRunnerModule } from "@kasperpeulen/vitest-plugin-rsc/internal/static-build";
-import type { Plugin, ResolvedConfig, Rolldown } from "vite";
+import { parseAst, type Plugin, type ResolvedConfig, type Rolldown, Visitor } from "vite";
 import { CLIENT, ENTRY } from "../page/browser-entries.ts";
 import { APP, type Environments } from "./environments.ts";
 
@@ -34,7 +34,13 @@ const serviceWorker = "tanstack-cloudflare-service-worker.js";
 const serviceWorkerFile = new URL("../page/service-worker.js", import.meta.url);
 
 const LAYERS = "virtual:vitest-plugin-rsc/layers";
+const WORKER = "virtual:tanstack-cloudflare/main";
+/** Vite's own, which a page that does not run the app can have too. */
+const PRELOAD_HELPER = "\0vite/preload-helper.js";
 const HOST_MODULES = "virtual:vitest-plugin-rsc/host-modules";
+
+/** The name of the chunk with the app's Worker. */
+const workerChunk = "worker";
 
 const inputs = { client: CLIENT, entry: ENTRY };
 const idOf = (url: string) => url.replace("/@id/", "");
@@ -48,6 +54,8 @@ export type StaticBuild = {
 export function staticBuild(environments: Environments): StaticBuild {
   let config: ResolvedConfig;
   let app: AppBuild | undefined;
+  /** Every module that the app's Worker can load, also the ones it imports once it needs them. */
+  const ofWorker = new Set<string>();
   const built = (): AppBuild => {
     if (app) return app;
     throw new Error(
@@ -59,7 +67,7 @@ export function staticBuild(environments: Environments): StaticBuild {
   const first: Plugin = {
     name: "tanstack-cloudflare:static-build",
     enforce: "pre",
-    config(_, { command }) {
+    config(user, { command }) {
       if (command !== "build") return;
       return {
         // One compiler for both environments: it has the server functions of both.
@@ -76,10 +84,28 @@ export function staticBuild(environments: Environments): StaticBuild {
               rolldownOptions: { preserveEntrySignatures: "strict" },
             },
           },
-          // Also a module that ends up in another chunk runs in the order of the
-          // imports: what a Worker has before the code that reads it.
           [environments.server]: {
-            build: { rolldownOptions: { output: { strictExecutionOrder: true } } },
+            build: {
+              // What an `import()` of the Worker needs is there already.
+              ...(user.build?.modulePreload === undefined && {
+                modulePreload: {
+                  resolveDependencies: (_, files, { hostId }) =>
+                    path.posix.basename(hostId).startsWith(`${workerChunk}-`) ? [] : files,
+                },
+              }),
+              rolldownOptions: {
+                output: {
+                  // Also a module that ends up in another chunk runs in the order of the
+                  // imports: what a Worker has before the code that reads it.
+                  strictExecutionOrder: true,
+                  // A Worker is one file on Cloudflare too. In chunks, every route that a page
+                  // is the first to ask for would load a chain of them, one after the other.
+                  codeSplitting: {
+                    groups: [{ name: workerChunk, priority: 100, test: (id) => ofWorker.has(id) }],
+                  },
+                },
+              },
+            },
           },
         },
       };
@@ -134,12 +160,31 @@ export function staticBuild(environments: Environments): StaticBuild {
 export default { ${APP}: { base, ...${JSON.stringify({ entries, modules })} } };`;
       },
     },
+    buildEnd() {
+      if (this.environment.mode !== "build" || this.environment.name !== environments.server)
+        return;
+      ofWorker.clear();
+      const main = `\0${WORKER}`;
+      if (this.getModuleInfo(main)) ofWorker.add(main);
+      for (const id of ofWorker) {
+        const { importedIds, dynamicallyImportedIds } = this.getModuleInfo(id)!;
+        for (const imported of [...importedIds, ...dynamicallyImportedIds]) {
+          // Not one that is external.
+          if (this.getModuleInfo(imported) && imported !== PRELOAD_HELPER) ofWorker.add(imported);
+        }
+      }
+    },
+    // The name of a file is made before `importWithinWorker()` changes it, so what that does is in it.
+    augmentChunkHash({ moduleIds }) {
+      if (moduleIds.includes(`\0${WORKER}`)) return `${importWithinWorker}${loadOf}`;
+    },
     generateBundle: {
       order: "post",
       async handler(_, bundle) {
         if (this.environment.mode !== "build") return;
         if (this.environment.name === APP) app = await appBuild(bundle, config);
         if (this.environment.name !== environments.server) return;
+        importWithinWorker(bundle);
         const files = new Map(built().files);
         files.set(serviceWorker, readFileSync(serviceWorkerFile, "utf8"));
         for (const [fileName, source] of files) {
@@ -174,6 +219,91 @@ export default { ${APP}: { base, ...${JSON.stringify({ entries, modules })} } };
       };
     },
   };
+}
+
+/**
+ * Rolldown gives a module that something imports with `import()` a file of its own, also when its
+ * code is in the chunk of the Worker: the file then only starts the module there, and names its
+ * exports. Every one of them is a request, after the one before it. Here the chunk does what the
+ * file does.
+ */
+function importWithinWorker(bundle: Rolldown.OutputBundle): void {
+  const chunks = Object.values(bundle).filter((output) => output.type === "chunk");
+  const worker = chunks.find(({ moduleIds }) => moduleIds.includes(`\0${WORKER}`));
+  if (!worker) return;
+  const loads: string[] = [];
+  const indexOf = new Map<string, number>();
+  for (const chunk of chunks) {
+    const load = chunk.moduleIds.length === 0 && loadOf(chunk, worker);
+    if (load) indexOf.set(chunk.fileName, loads.push(load) - 1);
+  }
+  const directory = path.posix.dirname(worker.fileName);
+  let name = "__inWorker";
+  while (worker.code.includes(name)) name += "_";
+  let { code } = worker;
+  new Visitor({
+    ImportExpression({ start, end, source }) {
+      const specifier =
+        source.type === "TemplateLiteral" ? source.quasis[0]!.value.cooked : literalOf(source);
+      const index = indexOf.get(path.posix.join(directory, String(specifier)));
+      if (index === undefined) return;
+      const call = `${name}(${index})`;
+      // As long as it was: the source map is right for what comes after it.
+      if (call.length <= end - start) {
+        code = code.slice(0, start) + call.padEnd(end - start) + code.slice(end);
+      }
+    },
+  }).visit(parseAst(worker.code));
+  if (code === worker.code) return;
+  const self = JSON.stringify(`./${path.posix.basename(worker.fileName)}`);
+  const own = `function ${name}(i){return ${name}[i]??=import(${self}).then([${loads.join()}][i])}`;
+  // Where the source map is, is said last.
+  const end = code.lastIndexOf("\n//# sourceMappingURL=");
+  worker.code = end < 0 ? `${code}\n${own}\n` : `${code.slice(0, end)}\n${own}${code.slice(end)}`;
+}
+
+const literalOf = (node: object) => (node as { value?: unknown }).value;
+
+/** What `chunk` does, as a function of the exports of the Worker's chunk. `undefined` when it does more than that. */
+function loadOf(chunk: Rolldown.OutputChunk, worker: Rolldown.OutputChunk): string | undefined {
+  const nameOf = (node: { type: string }) =>
+    node.type === "Identifier"
+      ? (node as unknown as { name: string }).name
+      : String(literalOf(node));
+  const imported = new Map<string, string>();
+  const starts: string[] = [];
+  const exported: string[] = [];
+  for (const node of parseAst(chunk.code).body) {
+    if (node.type === "ImportDeclaration") {
+      const file = path.posix.join(path.posix.dirname(chunk.fileName), node.source.value);
+      if (file !== worker.fileName) return;
+      for (const specifier of node.specifiers) {
+        if (specifier.type !== "ImportSpecifier") return;
+        imported.set(specifier.local.name, `w[${JSON.stringify(nameOf(specifier.imported))}]`);
+      }
+    } else if (node.type === "ExpressionStatement") {
+      const { expression } = node;
+      const call = expression.type === "AwaitExpression" ? expression.argument : expression;
+      if (call.type !== "CallExpression" || call.arguments.length > 0) return;
+      const start = call.callee.type === "Identifier" && imported.get(call.callee.name);
+      if (!start) return;
+      starts.push(`await ${start}();`);
+    } else if (node.type === "ExportDefaultDeclaration") {
+      // Of CommonJS: what its `require` returns, the same every time.
+      const { declaration: call } = node;
+      if (call.type !== "CallExpression" || call.arguments.length > 0) return;
+      const required = call.callee.type === "Identifier" && imported.get(call.callee.name);
+      if (!required) return;
+      exported.push(`default:${required}()`);
+    } else if (node.type === "ExportNamedDeclaration" && !node.source && !node.declaration) {
+      for (const { local, exported: name } of node.specifiers) {
+        const value = imported.get(nameOf(local));
+        if (!value) return;
+        exported.push(`get ${JSON.stringify(nameOf(name))}(){return ${value}}`);
+      }
+    } else return;
+  }
+  return `async w=>{${starts.join("")}return{__proto__:null,${exported.join()}}}`;
 }
 
 async function appBuild(

@@ -1,6 +1,6 @@
 // A page load, without loading a page: the test runs in this document and has
 // to stay in it. So the document the server sends is moved into this one.
-// What the test runner needs stays: its scripts and its `<style>`s. The rest
+// What the test runner needs stays: its scripts, its preloads and its `<style>`s. The rest
 // of what is in the document steps aside for as long as the page is there.
 //
 // A browser shows none of a page before the stylesheets in its `<head>` have
@@ -55,8 +55,12 @@ type ViteClient = { removeStyle(id: string): void };
 const isViteStyle = (node: Node) =>
   node instanceof HTMLStyleElement && node.hasAttribute("data-vite-dev-id");
 
+// A preload too: it does nothing to a page, and WebKit asks for the file again
+// when the link comes back.
 const staysDuringPage = (node: Node) =>
-  node instanceof HTMLScriptElement || node instanceof HTMLStyleElement;
+  node instanceof HTMLScriptElement ||
+  node instanceof HTMLStyleElement ||
+  (node instanceof HTMLLinkElement && /^(module)?preload$/.test(node.rel));
 
 function removeNode(node: ChildNode): void {
   const { __vitest_plugin_rsc_vite_client__: client } = globalThis as {
