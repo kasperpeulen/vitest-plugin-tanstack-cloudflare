@@ -3,11 +3,24 @@ import sqlite3InitModule, {
   type Database,
   type Sqlite3Static,
 } from "@sqlite.org/sqlite-wasm";
+import { sharedModule } from "./shared-wasm.ts";
+import wasmUrl from "@sqlite.org/sqlite-wasm/sqlite3.wasm?url";
 
 // SQLite in the page, in memory, as D1 and Durable Objects have it: the same
 // engine, with their limits. Every call is synchronous.
 
-export const sqlite3: Sqlite3Static = await sqlite3InitModule();
+const shared = await sharedModule(new URL(wasmUrl, globalThis.location.href).href);
+type Init = (options?: { instantiateWasm: InstantiateWasm }) => Promise<Sqlite3Static>;
+type InstantiateWasm = (
+  imports: WebAssembly.Imports,
+  done: (instance: WebAssembly.Instance) => void,
+) => void;
+export const sqlite3: Sqlite3Static = await (sqlite3InitModule as Init)(
+  // Without one, SQLite fetches and compiles its own.
+  shared && {
+    instantiateWasm: (imports, done) => void WebAssembly.instantiate(shared, imports).then(done),
+  },
+);
 const { capi, wasm } = sqlite3;
 
 // https://github.com/cloudflare/workerd/blob/main/src/workerd/util/sqlite.c++
