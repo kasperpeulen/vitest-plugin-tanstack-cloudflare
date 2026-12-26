@@ -50,6 +50,12 @@ export const Route = createFileRoute("/api/$")({
             });
           case "store-inner":
             return new Response("ok");
+          case "late": {
+            const { default: late } = (await import("../late.cjs")) as {
+              default: { late: string };
+            };
+            return Response.json(late);
+          }
           case "builtin": {
             // As Better Auth has it: what stays an import in a build is for Node.js.
             const { AsyncLocalStorage: Builtin } =
