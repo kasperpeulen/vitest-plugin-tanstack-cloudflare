@@ -1,4 +1,4 @@
-import type { Plugin, ResolvedConfig } from "vite";
+import { normalizePath, type Plugin, type ResolvedConfig } from "vite";
 import type {} from "vitest/config";
 import { fileOf, own, testFiles } from "./server-code.ts";
 
@@ -19,7 +19,7 @@ const LOOKUP = "ssr";
 export interface App {
   /** The modules that the app starts with, by the name that a test file can import them by. */
   entries: string[];
-  /** The files that the app has without an import, like its migrations. */
+  /** Its files, also those that no import shows, like its migrations. */
   files: string[];
 }
 
@@ -45,7 +45,8 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
     transform(code, id) {
       if (!isTestFile(fileOf(id))) return;
       const { entries, files } = (app ??= appOf(this.environment.getTopLevelConfig()));
-      for (const file of files) this.addWatchFile(file);
+      // A test next to the code it tests is not of the app.
+      for (const file of files) if (!isTestFile(normalizePath(file))) this.addWatchFile(file);
       const imports = entries.map((entry) => `import(${JSON.stringify(entry)})`);
       // At the end, so that every line of the test stays where it is.
       return { code: `${code}\nvoid (() => [${imports.join(", ")}]);\n`, map: null };

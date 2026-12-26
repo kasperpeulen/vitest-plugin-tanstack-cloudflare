@@ -1,7 +1,4 @@
-import { ASSET_TIMEOUT_MS } from "./assets.ts";
-
-// A test's own timers may be fake.
-const setTimeout = globalThis.setTimeout;
+import { withinTimeout } from "./assets.ts";
 
 /**
  * Loads every font of the CSS in the document, before the app renders. A
@@ -12,11 +9,13 @@ const setTimeout = globalThis.setTimeout;
  */
 export async function loadFonts(): Promise<void> {
   const fonts = Array.from(document.fonts).filter(({ status }) => status !== "loaded");
-  if (fonts.length === 0) return;
-  await Promise.race([
-    // One that fails shows as the next of its `font-family`, as in a browser.
-    Promise.allSettled(fonts.map((font) => font.load())),
-    // One that never answers is for the capture to wait for.
-    new Promise((resolve) => setTimeout(resolve, ASSET_TIMEOUT_MS)),
-  ]);
+  await Promise.all(
+    fonts.map((font) =>
+      withinTimeout(
+        // One that fails shows as the next of its `font-family`, as in a browser.
+        font.load().catch(() => {}),
+        () => `The font ${font.family} ${font.weight} did not load`,
+      ),
+    ),
+  );
 }

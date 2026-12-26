@@ -17,7 +17,10 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   await registry.loadFonts?.();
 }
 
-type LinkOfRoute = { rel?: string; href?: string; media?: string; precedence?: string } | undefined;
+type LinkOfRoute = Partial<
+  Record<"rel" | "href" | "media" | "precedence", string> &
+    Record<"disabled" | "onLoad" | "onError", unknown>
+>;
 
 const stylesheets = () => document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]');
 
@@ -28,21 +31,24 @@ const stylesheets = () => document.querySelectorAll<HTMLLinkElement>('link[rel="
  * without its CSS, where the next ones, which share the stylesheets, have it.
  */
 async function loadStylesheets({ state }: AnyRouter): Promise<void> {
-  const before = new Set(stylesheets());
+  const known = new Set(stylesheets());
+  const loading: Promise<unknown>[] = [];
   for (const link of state.matches.flatMap(({ links }) => (links ?? []) as LinkOfRoute[])) {
-    // Not one with a `media`, which `preinit()` does not take.
-    if (link?.rel !== "stylesheet" || !link.href || link.media) continue;
-    preinit(link.href, { ...link, as: "style", precedence: link.precedence ?? "default" });
+    const { rel, href, media, precedence = "default", disabled, onLoad, onError } = link ?? {};
+    // With one of these React leaves a stylesheet to the app.
+    if (rel !== "stylesheet" || !href || (disabled ?? onLoad ?? onError) != null) continue;
+    preinit(href, { ...link, as: "style", precedence });
+    const added = Array.from(stylesheets()).find((element) => !known.has(element));
+    if (!added) continue;
+    known.add(added);
+    // Which `preinit()` does not take.
+    if (media) added.media = media;
+    loading.push(
+      new Promise((resolve) => {
+        added.addEventListener("load", resolve, { once: true });
+        added.addEventListener("error", resolve, { once: true });
+      }),
+    );
   }
-  await Promise.all(
-    Array.from(stylesheets())
-      .filter((link) => !before.has(link))
-      .map(
-        (link) =>
-          new Promise((resolve) => {
-            link.addEventListener("load", resolve, { once: true });
-            link.addEventListener("error", resolve, { once: true });
-          }),
-      ),
-  );
+  await Promise.all(loading);
 }

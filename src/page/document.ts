@@ -186,7 +186,10 @@ export async function loadDocument(
   const loaded = (parent: Element) =>
     Promise.race([
       Promise.all(
-        Array.from(parent.querySelectorAll("link")).filter(isStylesheet).map(stylesheetLoaded),
+        Array.from(parent.querySelectorAll("link"))
+          // One that is `disabled` does not load.
+          .filter((link) => isStylesheet(link) && !link.disabled)
+          .map(stylesheetLoaded),
       ),
       left,
     ]);

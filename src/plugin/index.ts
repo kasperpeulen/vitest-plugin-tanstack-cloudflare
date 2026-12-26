@@ -108,7 +108,10 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
         ...Object.values(options.d1 ?? {}).flatMap(({ migrations }) =>
           migrationFiles(path.resolve(root, migrations)),
         ),
-        ...filesIn(publicDir).map((file) => path.join(publicDir, file)),
+        // What no import shows is mostly here, like the modules of a Web Worker
+        // and the fonts of a stylesheet.
+        ...filesIn(path.resolve(root, sourcesOf(options))),
+        ...filesIn(publicDir),
       ],
     })),
   ];
@@ -290,14 +293,14 @@ function migrationFiles(directory: string): string[] {
     });
 }
 
-/** The paths of the files in `directory`, from there. */
+/** The files in `directory`, and in those in there. */
 function filesIn(directory: string): string[] {
   if (!existsSync(directory)) return [];
   return (
     readdirSync(directory, { recursive: true })
-      .map(String)
+      .map((file) => path.join(directory, String(file)))
       // Not the directories: the app can have a page at the same path.
-      .filter((file) => statSync(path.join(directory, file), { throwIfNoEntry: false })?.isFile())
+      .filter((file) => statSync(file, { throwIfNoEntry: false })?.isFile())
   );
 }
 
@@ -307,7 +310,10 @@ function filesModule(
   { pageInfo }: StaticBuild,
 ): string {
   const paths = filesIn(directory).map((file) =>
-    path.posix.join(command === "build" ? base : "/", normalizePath(file)),
+    path.posix.join(
+      command === "build" ? base : "/",
+      normalizePath(path.relative(directory, file)),
+    ),
   );
   return `export const publicFiles = ${JSON.stringify(paths)};
 export const sources = ${JSON.stringify(sources)};

@@ -4,7 +4,9 @@
 
 // An image that neither loads nor fails is an error of the test, not a reason
 // to wait for the hook's timeout.
-export const ASSET_TIMEOUT_MS = 5000;
+const ASSET_TIMEOUT_MS = 5000;
+// A test's own timers may be fake.
+const { setTimeout, clearTimeout } = globalThis;
 
 function collectImages(root: Document | ShadowRoot = document) {
   const images = Array.from(root.querySelectorAll("img"));
@@ -83,7 +85,7 @@ function waitForImages(images: HTMLImageElement[]) {
   );
 }
 
-async function withinTimeout(wait: Promise<unknown>, what: () => string) {
+export async function withinTimeout(wait: Promise<unknown>, what: () => string) {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([

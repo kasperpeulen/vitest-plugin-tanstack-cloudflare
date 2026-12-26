@@ -126,9 +126,9 @@ Set it with `mode`, or with the environment variable `TANSTACK_CLOUDFLARE_MODE`,
 
 ### Only the tests of a change
 
-`vitest --changed` and `vitest related` run every test file of the project when something of the app changed: a module that the Worker or the browser code imports, a migration, or a file in `public/`. A tab loads the whole app, and a test can go to any page. Of a change of a test, or of what only tests import, they run the test files that import it.
+`vitest --changed` and `vitest related` run every test file of the project when something of the app changed: a file in `src/` or `public/`, a migration, or a module elsewhere that the app imports. A tab loads the whole app, and a test can go to any page. Of a change of a test, or of what only tests import, they run the test files that import it.
 
-They follow imports, so they miss what your app gets in another way: a file that a plugin of Vite reads, a new version of a package, or a file that is gone when no other file changed with it. Have CI run all tests.
+They miss what is not a file of the app, or not anymore: content outside of `src/` that a plugin of Vite reads, a new version of a package in the lockfile, or a file that is gone when no other file changed with it. Have CI run all tests.
 
 ## Screenshots
 
@@ -148,7 +148,7 @@ One pixel that differs fails the test, and that works because every machine rend
 - Chromium runs in Playwright's `linux/amd64` image, one for each tab, pinned by its digest. The first run starts the container, and it stays up for the next. You need Docker, `playwright` 1.66.0 like the image, and on a Mac [host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop) on. The container gets a copy of your `playwright-core`, so with Yarn Plug'n'Play, run `yarn unplug playwright-core -R`.
 - Flags of Chromium turn off what depends on the CPU or on the frame before.
 - A capture waits for fonts, images and the page's own reaction to its size, and for nothing else. So end a test with an assertion on what the page shows, and not on its URL.
-- A page that a test opens renders once all fonts of its CSS have loaded. So what measures its text measures the same font in any order of the tests. And `font-display: optional` becomes `swap`: otherwise a font only shows if it is there within 100 ms.
+- A page that a test opens renders once all fonts of its CSS have loaded. So what measures its text measures the same font in any order of the tests. A font that takes more than 5 seconds fails the run. And `font-display: optional` becomes `swap`: otherwise a font only shows if it is there within 100 ms.
 
 At its end a run says how many screenshots it compared. It fails when all tests of a file passed and one of its screenshots was not compared, or when the test file of a screenshot is gone. So a green run has looked at all of them, and a renamed test leaves none behind: delete those yourself. A test file with a test that was skipped, as with `-t`, is not checked for this.
 

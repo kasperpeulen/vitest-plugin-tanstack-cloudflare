@@ -19,14 +19,16 @@ function Measured({ font, weight }: { font: string; weight: number }) {
 }
 
 export const Route = createFileRoute("/fonts")({
-  validateSearch: ({ font, weight }) => ({
+  validateSearch: ({ font, weight, media, disabled }) => ({
     font: String(font ?? "Linked"),
     weight: Number(weight ?? 400),
+    ...(media !== undefined && { media: String(media) }),
+    ...(disabled !== undefined && { disabled: true }),
   }),
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => deps,
-  head: ({ loaderData }) => ({
-    links: loaderData?.font === "Linked" ? [{ rel: "stylesheet", href: linked }] : [],
+  head: ({ loaderData: { font, media, disabled } = {} }) => ({
+    links: font === "Linked" ? [{ rel: "stylesheet", href: linked, media, disabled }] : [],
   }),
   component: () => <Measured {...Route.useLoaderData()} />,
 });
