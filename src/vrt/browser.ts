@@ -9,6 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 // After test/vrt-browser.ts of mealdrop-lfs.
 
 // By digest: the same Chromium, fonts and libraries for as long as it stays.
+// .github/workflows/ci.yml pulls it too.
 const version = "1.66.0";
 const image = `mcr.microsoft.com/playwright:v${version}-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe`;
 const container = `vrt-chromium-${version}`;

@@ -110,8 +110,11 @@ function startLazyImages(images: HTMLImageElement[]) {
 
 // Before the page's height is measured first: one without a size in the HTML
 // changes it when it loads, and the viewport would have to grow once more.
+// Not a responsive one: this early Chromium can still have the larger source
+// of the test before, and takes that.
 export async function loadLazyImages() {
-  await waitForImages(startLazyImages(collectImages()));
+  const images = collectImages().filter((image) => !isResponsive(image));
+  await waitForImages(startLazyImages(images));
 }
 
 // Before the page's height is measured again: an image that loads can

@@ -6,8 +6,13 @@ import { renderServer } from "vitest-plugin-tanstack-cloudflare/test";
 // made after a test, when it cannot look anymore.
 
 const sizes: [width: number, height: number][] = [];
+let beforeLaptop: (() => void) | undefined;
 const { viewport } = page;
 page.viewport = (width, height) => {
+  if (width === 1366) {
+    beforeLaptop?.();
+    beforeLaptop = undefined;
+  }
   sizes.push([width, height]);
   return viewport.call(page, width, height);
 };
@@ -59,4 +64,24 @@ test("chooses the source of that image once", () => {
   expect(responsive.currentSrc).toMatch(/\?wide$/);
   expect(responsive.naturalWidth).toBeGreaterThan(0);
   expect(choices).toBe(1);
+});
+
+// Chromium takes the large source while it still has that, from the screenshot
+// on a laptop of the test before: a test would show what others leave behind.
+const onPhone: string[] = [];
+
+test.each([1, 2, 3])("a page with a lazy responsive image, time %i", async () => {
+  await renderServer({ url: "/" });
+  const space = document.createElement("div");
+  space.style.height = "3000px";
+  const image = new Image();
+  image.loading = "lazy";
+  image.sizes = "100vw";
+  image.srcset = "/wordmark.png?small 400w, /wordmark.png?large 1400w";
+  document.body.append(space, image);
+  beforeLaptop = () => onPhone.push(new URL(image.currentSrc).search);
+});
+
+test("shows its small source on a phone each time", () => {
+  expect(onPhone).toEqual(["?small", "?small", "?small"]);
 });
