@@ -1,4 +1,6 @@
+import { statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import path from "node:path";
 import type { Plugin } from "vite";
 import { answerPath, isOfDevServer, streamPath, tabCookie } from "../page/element-protocol.ts";
 
@@ -17,6 +19,10 @@ export function elementRequests(): Plugin {
     name: "tanstack-cloudflare:element-requests",
     enforce: "pre",
     configureServer(server) {
+      const { publicDir } = server.config;
+      const isPublic = (pathname: string) =>
+        publicDir !== "" &&
+        statSync(path.join(publicDir, decodeURI(pathname)), { throwIfNoEntry: false })?.isFile();
       server.middlewares.use((request: IncomingMessage, response: ServerResponse, next) => {
         const url = new URL(request.url ?? "/", "http://dev.server");
         if (url.pathname === streamPath) {
@@ -43,9 +49,8 @@ export function elementRequests(): Plugin {
         }
         const { cookie = "", "sec-fetch-dest": destination, range } = request.headers;
         const tab = tabs.get(new RegExp(`${tabCookie}=([^;]+)`).exec(cookie)?.[1] ?? "");
-        if (!tab || !elements.has(String(destination)) || isOfDevServer(url.pathname)) {
-          return next();
-        }
+        if (!tab || !elements.has(String(destination))) return next();
+        if (isOfDevServer(url.pathname) || isPublic(url.pathname)) return next();
         const id = String(++last);
         waiting.set(id, response);
         response.on("close", () => waiting.delete(id));

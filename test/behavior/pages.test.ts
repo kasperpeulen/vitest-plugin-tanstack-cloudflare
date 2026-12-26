@@ -96,3 +96,10 @@ test("has no CSS that a browser would not have", async () => {
   await renderServer({ url: "/" });
   expect(getComputedStyle(document.body).margin).toBe("8px");
 });
+
+test("shows a file of public/ in an <img>, which the Worker does not have", async () => {
+  await renderServer({ url: "/" });
+  const image = document.body.appendChild(new Image());
+  image.src = "/dot.svg";
+  await expect.poll(() => image.naturalWidth).toBe(20);
+});
