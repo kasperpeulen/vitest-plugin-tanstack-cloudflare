@@ -28,9 +28,11 @@ function state(): string | undefined {
 
 /** The directory of the project's own Playwright, which has to be the one of the image. */
 function playwrightCore(): string {
-  const playwright = createRequire(import.meta.resolve("@vitest/browser-playwright"));
-  const core = createRequire(playwright.resolve("playwright/package.json"));
-  const manifest = core.resolve("playwright-core/package.json");
+  const manifest = [
+    "@vitest/browser-playwright",
+    "playwright/package.json",
+    "playwright-core/package.json",
+  ].reduce((from, id) => createRequire(from).resolve(id), import.meta.url);
   const { version: installed } = JSON.parse(readFileSync(manifest, "utf8")) as { version: string };
   if (installed !== version) {
     throw new Error(
