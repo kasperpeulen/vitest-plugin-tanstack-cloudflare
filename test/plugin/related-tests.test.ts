@@ -65,6 +65,7 @@ describe("of the app of these tests", () => {
     ["what only a Web Worker imports", "src/shout.ts"],
     ["a font of a stylesheet", "src/wide.ttf"],
     ["a file of public/", "public/dot.svg"],
+    ["a module elsewhere that the app imports", "title.ts"],
   ])("a change of %s finds every test", async (_, file) => {
     expect(await all()).toContain("linked");
     expect(await related(file)).toEqual(await all());

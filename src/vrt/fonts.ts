@@ -8,7 +8,9 @@ import { withinTimeout } from "./assets.ts";
  * its fonts: the order of the tests would show in their screenshots.
  */
 export async function loadFonts(): Promise<void> {
-  const fonts = Array.from(document.fonts).filter(({ status }) => status !== "loaded");
+  const fonts = Array.from(document.fonts).filter(
+    ({ status }) => status === "unloaded" || status === "loading",
+  );
   await Promise.all(
     fonts.map((font) =>
       withinTimeout(

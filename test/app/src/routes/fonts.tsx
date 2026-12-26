@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState } from "react";
 import "../imported-font.css";
 import linked from "../linked-font.css?url";
+import stuck from "../stuck-font.css?url";
 
 /** Text that says how wide it was as React put it in the document. */
 function Measured({ font, weight }: { font: string; weight: number }) {
@@ -28,7 +29,10 @@ export const Route = createFileRoute("/fonts")({
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => deps,
   head: ({ loaderData: { font, media, disabled } = {} }) => ({
-    links: font === "Linked" ? [{ rel: "stylesheet", href: linked, media, disabled }] : [],
+    links:
+      font === "Imported"
+        ? []
+        : [{ rel: "stylesheet", href: font === "Stuck" ? stuck : linked, media, disabled }],
   }),
   component: () => <Measured {...Route.useLoaderData()} />,
 });

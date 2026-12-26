@@ -24,9 +24,10 @@ const localBrowser: Plugin = {
 const slowFonts: Plugin = {
   name: "slow-fonts",
   configureServer({ middlewares }) {
-    middlewares.use(
-      ({ url }, _, next) => void setTimeout(next, /linked-font\.css|\.ttf/.test(url!) ? 200 : 0),
-    );
+    middlewares.use(({ url }, _, next) => {
+      const delay = url!.includes("?stuck") ? 7000 : 200;
+      setTimeout(next, /linked-font\.css|\.ttf/.test(url!) ? delay : 0);
+    });
   },
 };
 

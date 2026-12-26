@@ -23,22 +23,26 @@ type LinkOfRoute = {
   media?: string;
   precedence?: string;
   disabled?: boolean;
+  onLoad?: unknown;
+  onError?: unknown;
 };
 
 const stylesheets = () => document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]');
 
 /**
  * The stylesheets of the page, before it renders, as a browser has those in
- * the `<head>` of the server. React waits for them too, but not when the app
- * renders again meanwhile: then the first page of a test file measures itself
+ * the `<head>` of the server: their fonts can then load before it too. React
+ * would add them as it renders, and does not wait for them when the app
+ * renders again meanwhile. Then the first page of a test file measures itself
  * without its CSS, where the next ones, which share the stylesheets, have it.
  */
 async function loadStylesheets({ state }: AnyRouter): Promise<void> {
   const known = new Set(stylesheets());
   const loading: Promise<unknown>[] = [];
   for (const link of state.matches.flatMap(({ links }) => (links ?? []) as LinkOfRoute[])) {
-    const { rel, href, media, precedence = "default", disabled } = link ?? {};
-    if (rel !== "stylesheet" || !href || disabled) continue;
+    const { rel, href, media, precedence = "default", disabled, onLoad, onError } = link ?? {};
+    // With one of these, also a `disabled` of `false`, React leaves it to the app.
+    if (rel !== "stylesheet" || !href || (disabled ?? onLoad ?? onError) != null) continue;
     preinit(href, { ...link, as: "style", precedence });
     const added = Array.from(stylesheets()).find((element) => !known.has(element));
     if (!added) continue;
