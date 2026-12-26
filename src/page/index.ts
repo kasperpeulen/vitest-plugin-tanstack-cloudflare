@@ -2,6 +2,7 @@ import "./platform.ts";
 import { backgroundWork, resetBindings } from "../cloudflare/workers.ts";
 import { sendRequest } from "./app-requests.ts";
 import { closeContext, openContext } from "./browser-context.ts";
+import { forgetElements } from "./element-requests.ts";
 import { leavePage, openPage } from "./page.ts";
 import { registry } from "./registry.ts";
 
@@ -74,6 +75,7 @@ export async function cleanup(): Promise<void> {
   await leavePage();
   await backgroundWork();
   closeContext();
+  forgetElements();
   resetBindings();
 }
 

@@ -189,6 +189,10 @@ export function resetBindings(): void {
   for (const binding of resettable) binding.reset();
   for (const name of Object.keys(env)) if (!(name in initial)) delete env[name];
   Object.assign(env, initial);
+  // A test can have changed what is in one.
+  for (const [name, value] of Object.entries(options.bindings.vars ?? {})) {
+    if (env[name] === configured[name]) env[name] = structuredClone(value);
+  }
 }
 
 /**

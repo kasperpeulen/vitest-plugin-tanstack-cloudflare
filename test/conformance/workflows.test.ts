@@ -54,6 +54,18 @@ test("waits for an event", async () => {
   await expect.poll(() => log("waits"), { timeout: 5000 }).toContain("charge 1");
   await instance.sendEvent({ type: "paid", payload: { by: "ada" } });
   expect((await settled(instance)).output).toMatchObject({ by: "ada" });
+  expect(await log("waits")).toContain("ship");
+});
+
+test("does nothing more once it is terminated", async () => {
+  const instance = await env.ORDER.create({ id: "ended", params: { wait: true } });
+  await expect.poll(() => log("ended"), { timeout: 5000 }).toContain("charge 1");
+  await instance.terminate();
+  await instance.sendEvent({ type: "paid", payload: { by: "ada" } });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(await instance.status()).toMatchObject({ status: "terminated" });
+  expect(await log("ended")).not.toContain("ship");
+  await expect(instance.terminate()).rejects.toThrow("instance.cannot_terminate");
 });
 
 test("knows its instances by id", async () => {

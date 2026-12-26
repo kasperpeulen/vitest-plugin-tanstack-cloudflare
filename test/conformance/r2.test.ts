@@ -62,6 +62,12 @@ test("lists by prefix, page by page, and by directory", async () => {
   const rest = await bucket.list({ cursor: first.truncated ? first.cursor : "" });
   expect(rest.objects.map(({ key }) => key)).toEqual(["c/x/1"]);
 
+  for (const key of ["漢", "漢字"]) await bucket.put(key, key);
+  const han = await bucket.list({ prefix: "漢", limit: 1 });
+  const more = await bucket.list({ prefix: "漢", cursor: han.truncated ? han.cursor : "" });
+  expect(more.objects.map(({ key }) => key)).toEqual(["漢字"]);
+  await bucket.delete(["漢", "漢字"]);
+
   const top = await bucket.list({ delimiter: "/" });
   expect(top.objects.map(({ key }) => key)).toEqual(["a"]);
   expect(top.delimitedPrefixes).toEqual(["b/", "c/"]);
@@ -82,4 +88,10 @@ test("puts parts together", async () => {
   const object = await upload.complete([one, two]);
   expect(object.size).toBe(large.length + 3);
   expect(await (await bucket.get("big", { range: { suffix: 4 } }))!.text()).toBe("aend");
+});
+
+test("refuses a small part before the last", async () => {
+  const upload = await bucket.createMultipartUpload("small");
+  const parts = [await upload.uploadPart(1, "a"), await upload.uploadPart(2, "b")];
+  await expect(upload.complete(parts)).rejects.toThrow("(10011)");
 });

@@ -37,10 +37,39 @@ test("waits with the next request for what waitUntil() still does", async () => 
   expect(await json("/api/photos")).toEqual(["later"]);
 });
 
+test("waits for what a request of the Worker to itself still does", async () => {
+  await json("/api/photos");
+  expect(await (await handleRequest("/api/outer")).text()).toBe("soon");
+  expect(await json("/api/photos")).toEqual(["later"]);
+});
+
+test("sends a cookie to its path, until it ends", async () => {
+  await renderServer({ url: "/" });
+  const cookie = async (url: string) =>
+    ((await (await fetch(url)).json()) as { cookie?: string }).cookie;
+  await fetch("/api/private");
+  expect(await cookie("/api/headers")).toBe("here=1; short=1");
+  expect(document.cookie).toBe("short=1");
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 11_000 });
+  expect(document.cookie).toBe("");
+  vi.useRealTimers();
+});
+
+test("shows a script nothing of a redirect that it does not follow", async () => {
+  await renderServer({ url: "/" });
+  const { type, status, headers } = await fetch("/api/leave", { redirect: "manual" });
+  expect([type, status, [...headers]]).toEqual(["opaqueredirect", 0, []]);
+});
+
 test("answers 500 for a handler that throws, and logs why", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   expect((await handleRequest("/api/fail")).status).toBe(500);
   expect(log).toHaveBeenCalled();
   log.mockRestore();
   expect((await handleRequest("/api/nothing")).status).toBe(404);
+});
+
+test("is a test of the browser, not the Worker's code", () => {
+  expect(typeof window).toBe("object");
+  expect(new Request("/", { headers: { cookie: "a=1" } }).headers.has("cookie")).toBe(false);
 });

@@ -98,3 +98,23 @@ test("has sessions", async () => {
   expect(await session.prepare("SELECT name FROM people").first("name")).toBe("Ada");
   expect(session.getBookmark()).toEqual(expect.any(String));
 });
+
+test("keeps nothing of a statement that fails", async () => {
+  await env.DB.exec("CREATE TABLE names (name TEXT UNIQUE)");
+  const insert = env.DB.prepare("INSERT OR FAIL INTO names VALUES ('a'), ('a')");
+  await expect(insert.run()).rejects.toThrow("UNIQUE constraint failed");
+  expect(await env.DB.prepare("SELECT count(*) AS n FROM names").first("n")).toBe(0);
+});
+
+test("refuses transactions of its own, and what is outside of the database", async () => {
+  const run = (sql: string) => env.DB.prepare(sql).run();
+  for (const sql of ["BEGIN", "/* now */ commit", "SAVEPOINT a", "ROLLBACK"]) {
+    await expect(run(sql), sql).rejects.toThrow("D1_ERROR: To execute a transaction, please use");
+  }
+  for (const sql of [
+    "CREATE TEMP TABLE t (a)",
+    "CREATE TABLE temp.t (a)",
+    "ATTACH ':memory:' AS b",
+  ])
+    await expect(run(sql), sql).rejects.toThrow("D1_ERROR: not authorized: SQLITE_AUTH");
+});

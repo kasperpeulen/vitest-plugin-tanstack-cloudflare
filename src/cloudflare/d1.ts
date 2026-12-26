@@ -69,11 +69,8 @@ export class D1Database {
 
   /** Runs the queries in one transaction, as D1 does with every request. */
   query(queries: Query[], describe = (message: string) => `D1_ERROR: ${message}`) {
-    const run = () => queries.map((query) => this.#run(query));
-    // SQLite makes a transaction of one statement itself.
-    const single = queries.length === 1 && !queries[0]!.sql.slice(0, -1).includes(";");
     try {
-      return single ? run() : this.#sqlite.transaction(run);
+      return this.#sqlite.transaction(() => queries.map((query) => this.#run(query)));
     } catch (error) {
       const { message } = toWorkerdError(error);
       throw new Error(describe(message), { cause: new Error(message) });

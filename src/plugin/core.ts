@@ -18,9 +18,6 @@ const core = [
   "rsc:runner-environment-optimizer:react_client",
 ];
 
-/** The environment that the core evaluates in the page, next to Vitest's `client`. */
-export const BROWSER = "react_client";
-
 export function corePlugins(): Plugin[] {
   const plugins = vitestPluginRSC().filter(({ name }) => core.includes(name));
   const missing = core.filter((name) => !plugins.some((plugin) => plugin.name === name));

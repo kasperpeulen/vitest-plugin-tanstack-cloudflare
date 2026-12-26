@@ -13,7 +13,7 @@ const elements = new Set(["image", "video", "audio", "track", "font", "object", 
 
 export function elementRequests(): Plugin {
   const tabs = new Map<string, ServerResponse>();
-  const waiting = new Map<string, ServerResponse>();
+  const waiting = new Map<string, { tab: string; answer: ServerResponse }>();
   let last = 0;
   return {
     name: "tanstack-cloudflare:element-requests",
@@ -29,34 +29,41 @@ export function elementRequests(): Plugin {
           const tab = url.searchParams.get("tab")!;
           response.writeHead(200, { "content-type": "text/event-stream" }).flushHeaders();
           tabs.set(tab, response);
-          response.on("close", () => tabs.get(tab) === response && tabs.delete(tab));
+          response.on("close", () => {
+            if (tabs.get(tab) === response) tabs.delete(tab);
+            for (const of of waiting.values()) if (of.tab === tab) of.answer.writeHead(504).end();
+          });
           return;
         }
         if (url.pathname === answerPath) {
           const id = url.searchParams.get("id")!;
-          const answer = waiting.get(id);
+          const asked = waiting.get(id);
+          if (asked?.tab !== url.searchParams.get("tab")) return void response.writeHead(404).end();
           waiting.delete(id);
+          const { answer } = asked;
           const headers = JSON.parse(String(request.headers["x-headers"])) as object;
-          // Another test can have something else at the same URL. Chromium still
-          // shows an image again that this document has had.
-          answer?.writeHead(Number(url.searchParams.get("status")), {
+          // Another test can have something else at the same URL: see `forgetElements()` too.
+          answer.writeHead(Number(url.searchParams.get("status")), {
             ...headers,
             "cache-control": "no-store",
           });
-          request.pipe(answer ?? response);
+          request.pipe(answer);
           request.on("end", () => response.end());
           return;
         }
         const { cookie = "", "sec-fetch-dest": destination, range } = request.headers;
-        const tab = tabs.get(new RegExp(`${tabCookie}=([^;]+)`).exec(cookie)?.[1] ?? "");
-        if (!tab || !elements.has(String(destination))) return next();
+        const tab = new RegExp(`${tabCookie}=([^;]+)`).exec(cookie)?.[1] ?? "";
+        const stream = tabs.get(tab);
+        if (!stream || !elements.has(String(destination))) return next();
         if (isOfDevServer(url.pathname) || isPublic(url.pathname)) return next();
         const id = String(++last);
-        waiting.set(id, response);
+        waiting.set(id, { tab, answer: response });
         response.on("close", () => waiting.delete(id));
         const accept = request.headers.accept ?? "*/*";
         const headers = { accept, ...(range && { range }), "sec-fetch-dest": destination };
-        tab.write(`data: ${JSON.stringify({ id, url: url.pathname + url.search, headers })}\n\n`);
+        stream.write(
+          `data: ${JSON.stringify({ id, url: url.pathname + url.search, headers })}\n\n`,
+        );
       });
     },
   };

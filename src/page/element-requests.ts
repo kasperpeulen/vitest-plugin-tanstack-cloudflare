@@ -8,6 +8,24 @@ import { registry } from "./registry.ts";
 
 type ElementRequest = { id: string; url: string; headers: Record<string, string> };
 
+const answered = new Set<string>();
+
+/**
+ * Has the next page ask again for what the Worker answered. Chromium shows an
+ * image again that this document has had, also one with `no-store`, until the
+ * document asks for its URL as something else than an image.
+ */
+export function forgetElements(): void {
+  for (const url of answered) {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = url;
+    document.head.append(link);
+    link.remove();
+  }
+  answered.clear();
+}
+
 /** Once per tab. */
 export function answerElements(): void {
   const tab = crypto.randomUUID();
@@ -15,11 +33,13 @@ export function answerElements(): void {
   const stream = new EventSource(`${streamPath}?tab=${tab}`);
   stream.onmessage = async ({ data }: MessageEvent<string>) => {
     const { id, url, headers } = JSON.parse(data) as ElementRequest;
+    answered.add(url);
     const response = await answer(new URL(url, window.location.origin), headers);
-    const query = new URLSearchParams({ id, status: String(response.status) });
+    const query = new URLSearchParams({ tab, id, status: String(response.status) });
     const sent = Object.fromEntries(response.headers);
-    // The body comes as it is: its length is of what goes over this connection.
-    for (const name of ["content-encoding", "content-length", "transfer-encoding"]) {
+    // The cookies are in the store of the page by now, not for the browser's
+    // own. The body comes as it is: its length is of what goes over this connection.
+    for (const name of ["set-cookie", "content-encoding", "content-length", "transfer-encoding"]) {
       delete sent[name];
     }
     await nativeFetch(`${answerPath}?${query}`, {

@@ -5,15 +5,16 @@
 Test a whole [TanStack Start](https://tanstack.com/start) app on [Cloudflare Workers](https://workers.cloudflare.com) in one browser tab: the test, the Worker, its database and the page.
 
 ```ts
-test("creates a note", async () => {
-  await env.DB.prepare("insert into users (name) values ('Ada')").run();
-  await renderServer({ url: "/notes/new" });
+test("signs up", async () => {
+  await renderServer({ url: "/sign-up" });
 
-  await page.getByLabelText("Title").fill("Groceries");
-  await page.getByRole("button", { name: "Create note" }).click();
+  await page.getByLabelText("Name").fill("Ada");
+  await page.getByLabelText("Email").fill("ada@example.com");
+  await page.getByLabelText("Password").fill("correct horse");
+  await page.getByRole("button", { name: "Create account" }).click();
 
-  await expect.element(page.getByRole("heading", { name: "Groceries" })).toBeInTheDocument();
-  expect(await env.DB.prepare("select title from notes").first("title")).toBe("Groceries");
+  await expect.element(page.getByText("Welcome, Ada!")).toBeInTheDocument();
+  expect(await env.DB.prepare("select name from users").first("name")).toBe("Ada");
 });
 ```
 
@@ -70,7 +71,7 @@ export default defineConfig({
 | `start`          | The options of `tanstackStart()`                                                  |
 | `mode`           | [`"fidelity"` or `"fast"`](#two-modes)                                            |
 
-For any other binding, assign a fake to `env` in a setup file: `env.IMAGES = …`.
+For any other binding, use a fake. Put it in a setup file, with a [`snapshot()`](#in-a-test) after it: `env.IMAGES = …; snapshot();`.
 
 ### In a test
 
@@ -79,7 +80,7 @@ From `vitest-plugin-tanstack-cloudflare/test`:
 - `renderServer({ url, headers, ssr })` opens a page as a browser does. It resolves once React has rendered it.
 - `handleRequest(url, init)` sends a request to the Worker, with the cookies of the page, and gives you the response.
 - `page` has the locators of Vitest, answered in the document itself instead of over a connection to Playwright.
-- `snapshot()` in a setup file or at the top of a test file: every test starts with the databases as they are now.
+- `snapshot()` in a setup file or at the top of a test file: every test of the file starts with the databases and `env` as they are now.
 - `runDurableObjectAlarm(stub)` runs the alarm of a Durable Object now.
 - `cleanup()` and `newBrowserContext()` do between two visitors what the plugin does between two tests.
 
@@ -87,15 +88,16 @@ From `vitest-plugin-tanstack-cloudflare/test`:
 
 ## Two modes
 
-|                                                       | `fidelity`, the default | `fast`                    |
-| ----------------------------------------------------- | ----------------------- | ------------------------- |
-| Worker, server functions, loaders, cookies, redirects | ✓                       | ✓                         |
-| HTML of the server, hydration, streaming              | ✓                       | with `ssr: true`          |
-| Modules of the app's browser code                     | fresh for every page    | shared within a test file |
+|                                                    | `fidelity`, the default | `fast`                    |
+| -------------------------------------------------- | ----------------------- | ------------------------- |
+| Server functions, loaders, API routes, cookies     | ✓                       | ✓                         |
+| The Worker answers the request for the page itself | ✓                       | with `ssr: true`          |
+| HTML of the server, and its hydration              | ✓                       | with `ssr: true`          |
+| Modules of the app's browser code                  | fresh for every page    | shared within a test file |
 
-Set it with `mode`, or with `TANSTACK_CLOUDFLARE_MODE=fast vitest`. Use fast mode while you work, and fidelity mode in CI: a hydration error only shows there. In both modes React and your app are production builds.
+Set it with `mode`, or with `TANSTACK_CLOUDFLARE_MODE=fast vitest`. Use fast mode while you work, and fidelity mode in CI. Only there you see a hydration error, or a redirect that your Worker makes before the router starts. In both modes React and your app are production builds.
 
-`expect.element()` and `expect.poll()` look again as soon as the document changes, where Vitest waits up to half a second. `watchDom: false` turns that off.
+`expect.element()`, `expect.poll()` and the locators look again as soon as the document changes, where Vitest waits 50 ms, or up to half a second for a locator. `watchDom: false` turns that off.
 
 ## Screenshots
 
@@ -112,7 +114,7 @@ Now every test that passes also compares the page it leaves open with two refere
 
 One pixel that differs fails the test, and that works because every machine renders the same ones:
 
-- Chromium runs in Playwright's `linux/amd64` image, pinned by its digest. The first run starts the container, and it stays up for the next. You need Docker, and on a Mac [host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop) on.
+- Chromium runs in Playwright's `linux/amd64` image, pinned by its digest. The first run starts the container, and it stays up for the next. You need Docker, Playwright 1.66 like the image, and on a Mac [host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop) on.
 - Flags of Chromium turn off what depends on the CPU or on the frame before.
 - A capture waits for fonts, images and the page's own reaction to its size, and for nothing else.
 
@@ -149,6 +151,8 @@ A big app takes seconds to load the first time in a tab: 6 for this one. Its pag
 ## Limits
 
 - **Requests take turns.** A tab cannot follow `AsyncLocalStorage` through requests at once. So a request that waits for another one of the page waits forever, and `test.concurrent` does not work.
+- **The page shows once the server has written all of its HTML**, so a test does not see it stream in.
+- **The tab has one history.** `history.back()` past the first page of a test gets to those of the tests before it.
 - **It is not `workerd`.** Limits on CPU, memory and subrequests are not there, and `meta.rows_read` of D1 counts the rows it returns, not the ones it scans. Packages for Node.js work as far as they work in a browser.
 - **The app cannot leave its origin.** A redirect to another site fails the test.
 - **Workflows do not wait.** A `sleep` is over at once, and a retry has no delay.
@@ -165,6 +169,7 @@ pnpm test                            # the bindings, in the tab and in workerd
 pnpm --filter notes test             # 500 tests
 pnpm --filter notes test:screenshots # with 1000 screenshots, in Docker
 pnpm check
+pnpm publish                         # not npm, which leaves out `publishConfig`
 ```
 
 ## Thanks

@@ -103,12 +103,12 @@ const native = page.WebSocket;
 export function connectWebSockets(
   isApp: (url: URL) => boolean,
   send: (request: Request) => Promise<Response>,
-  browserHeaders: () => Headers,
+  browserHeaders: (url: URL) => Headers,
 ): typeof WebSocket {
   async function connect(url: URL, protocols: string[]): Promise<WorkerWebSocket> {
     const address = new URL(url);
     address.protocol = location.protocol;
-    const headers = browserHeaders();
+    const headers = browserHeaders(url);
     headers.set("upgrade", "websocket");
     if (protocols.length) headers.set("sec-websocket-protocol", protocols.join(", "));
     const response = await send(new registry.Request(address, { headers }));

@@ -27,8 +27,8 @@ const contextFetch = pageFetch(() => context().store);
 const webSocket = connectWebSockets(
   isAppUrl,
   (request) => handleByWorker(request),
-  () => {
-    const cookie = context().store.cookieHeader();
+  (url) => {
+    const cookie = context().store.cookieHeader(url.pathname);
     return new Headers({ origin: window.location.origin, ...(cookie && { cookie }) });
   },
 );
@@ -53,8 +53,10 @@ const bindings: Binding[] = [
     name: "cookie",
     own: {
       configurable: true,
-      get: () => context().store.documentCookie(),
-      set: (cookie: unknown) => context().store.write(String(cookie)),
+      get: () => context().store.documentCookie(registry.page ? location.pathname : "/"),
+      // Without a page of the app, the URL is the test runner's.
+      set: (cookie: unknown) =>
+        context().store.write(String(cookie), registry.page ? location.pathname : "/"),
     },
   },
   { target: window, name: "localStorage", own: { configurable: true, get: () => localStorage } },

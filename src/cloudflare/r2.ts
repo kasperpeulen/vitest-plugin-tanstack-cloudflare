@@ -146,7 +146,7 @@ export class R2Bucket {
 
   async list(options: R2ListOptions = {}) {
     const { prefix = "", delimiter, limit = 1000, include = [] } = options;
-    const after = options.cursor ? atob(options.cursor) : options.startAfter;
+    const after = options.cursor ? fromCursor(options.cursor) : options.startAfter;
     const objects: R2Object[] = [];
     const delimitedPrefixes = new Set<string>();
     let last: string | undefined;
@@ -180,7 +180,7 @@ export class R2Bucket {
     return {
       objects,
       truncated,
-      ...(truncated && { cursor: btoa(last!) }),
+      ...(truncated && { cursor: toCursor(last!) }),
       delimitedPrefixes: [...delimitedPrefixes],
     };
   }
@@ -195,6 +195,12 @@ export class R2Bucket {
     return this.#uploads.get(uploadId) ?? new R2MultipartUpload(this, key, uploadId, undefined);
   }
 }
+
+const toCursor = (key: string) => new TextEncoder().encode(key).toBase64();
+const fromCursor = (cursor: string) => new TextDecoder().decode(Uint8Array.fromBase64(cursor));
+
+/** The least that a part has, but for the last one. */
+const minimumPart = 5 * 1024 * 1024;
 
 class R2MultipartUpload {
   readonly key: string;
@@ -232,6 +238,11 @@ class R2MultipartUpload {
         "completeMultipartUpload: One or more of the specified parts could not be found. (10025)",
       );
     });
+    if (parts.slice(0, -1).some(({ length }) => length < minimumPart)) {
+      throw new Error(
+        "completeMultipartUpload: Your proposed upload is smaller than the minimum allowed object size. (10011)",
+      );
+    }
     this.#options = undefined;
     const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
     const digests = uploaded.map(({ etag }) => etag.match(/../g)!.map((hex) => parseInt(hex, 16)));

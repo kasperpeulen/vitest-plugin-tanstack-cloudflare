@@ -58,6 +58,7 @@ export class Sqlite {
     const statements = split(sql);
     if (statements.length === 0) throw new Error("No SQL statements detected.");
     for (const [i, text] of statements.entries()) {
+      refuse(text);
       const statement = prepare(db, text);
       try {
         const bound = i === statements.length - 1 ? params : [];
@@ -103,6 +104,11 @@ export class Sqlite {
     );
   }
 
+  /** For a database that is dropped: SQLite does not know when nothing uses it. */
+  close(): void {
+    this.#db.close();
+  }
+
   /** `reset()` goes back to the database as it is now. */
   save(): void {
     if (this.#snapshot && this.#snapshot !== this.#first) wasm.dealloc(this.#snapshot.pointer);
@@ -131,6 +137,22 @@ export class Sqlite {
     this.#db.checkRc(capi.sqlite3_deserialize(db, "main", copy, size, size, flags));
     capi.sqlite3_set_last_insert_rowid(db, 0n as never);
   }
+}
+
+// What workerd does not let a query do: start a transaction of its own, or
+// make what is not in the database, and so would stay after `reset()`.
+const leading = /^(\s|--.*\n|\/\*[\s\S]*?\*\/)+/;
+const ofTransaction = /^(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
+const outside =
+  /^((AT|DE)TACH|CREATE\s+TEMP(ORARY)?|CREATE\s+\w+\s+(IF\s+NOT\s+EXISTS\s+)?temp\s*\.)(\b|\s|$)/i;
+
+function refuse(sql: string): void {
+  const statement = sql.replace(leading, "");
+  if (outside.test(statement)) throw new Error("not authorized: SQLITE_AUTH");
+  if (!ofTransaction.test(statement)) return;
+  throw new Error(
+    "To execute a transaction, please use the state.storage.transaction() or state.storage.transactionSync() APIs instead of the SQL BEGIN TRANSACTION or SAVEPOINT statements. The JavaScript API is safer because it will automatically roll back on exceptions, and because it interacts correctly with Durable Objects' automatic atomic write coalescing.",
+  );
 }
 
 /** The statements of `sql`. SQLite says where each ends: a trigger has a `;` in it. */

@@ -1,11 +1,12 @@
 import {
   checkFetchedModules,
   createEnvironmentRunner,
+  fetchModulesAhead,
   forgetHeardVersions,
   versionOfModules,
 } from "@kasperpeulen/vitest-plugin-rsc/internal/utils";
 import type { EvaluatedModuleNode, ModuleRunner } from "vite/module-runner";
-import { nativeFetch, sendRequest } from "./app-requests.ts";
+import { sendRequest } from "./app-requests.ts";
 import {
   emptyDocument,
   loadDocument,
@@ -59,6 +60,11 @@ function releaseAll(releases: (() => void)[]): void {
     }
   }
   if (failed) throw failed.error;
+}
+
+/** Fetches the app's browser code for the first page, which would wait for it. */
+export async function fetchAppAhead(): Promise<void> {
+  await Promise.all([CLIENT, ENTRY].map((id) => fetchModulesAhead(BROWSER, id)));
 }
 
 // The page of the latest load, from its first line until it is left.
@@ -249,4 +255,4 @@ export function leavePage(): Promise<void> {
     }));
 }
 
-export { forgetHeardVersions, nativeFetch };
+export { forgetHeardVersions };

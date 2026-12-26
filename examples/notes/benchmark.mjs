@@ -23,15 +23,20 @@ const chosen = names.length ? names : Object.keys(runs);
 function run({ command, mode }) {
   const start = performance.now();
   const env = { ...process.env, TANSTACK_CLOUDFLARE_MODE: mode ?? "" };
-  const { stdout, stderr } = spawnSync("pnpm", ["exec", ...command], { env, encoding: "utf8" });
+  const { status, stdout, stderr } = spawnSync("pnpm", ["exec", ...command], {
+    env,
+    encoding: "utf8",
+    maxBuffer: Infinity,
+  });
   const seconds = (performance.now() - start) / 1000;
-  if (!/\b500 passed\b/.test(stripVTControlCharacters(stdout)))
+  if (status !== 0 || !/\b500 passed\b/.test(stripVTControlCharacters(stdout)))
     throw new Error(`Not all passed:\n${stdout}\n${stderr}`);
   return seconds;
 }
 
 if (chosen.some((name) => name.startsWith("playwright"))) {
-  spawnSync("pnpm", ["exec", "vite", "build"], { stdio: "ignore" });
+  const { status } = spawnSync("pnpm", ["exec", "vite", "build"], { stdio: "inherit" });
+  if (status !== 0) throw new Error("The app does not build.");
 }
 console.log(`${cpus()[0].model}, ${cpus().length} threads, Node.js ${process.version}`);
 const measured = Object.fromEntries(chosen.map((name) => [name, []]));

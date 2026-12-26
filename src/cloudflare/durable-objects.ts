@@ -69,6 +69,7 @@ export class DurableObjectNamespace {
   }
 
   reset(): void {
+    for (const { storage } of this.#objects.values()) storage.close();
     this.#objects.clear();
   }
 
@@ -227,6 +228,12 @@ class DurableObjectStorage {
 
   async deleteAll(): Promise<void> {
     this.#values.clear();
+    this.close();
+  }
+
+  /** For the plugin: the memory of its database. */
+  close(): void {
+    this.#sqlite?.close();
     this.#sqlite = undefined;
   }
 

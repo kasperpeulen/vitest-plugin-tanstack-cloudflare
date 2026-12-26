@@ -51,12 +51,13 @@ export class Workflow {
   }
 
   reset(): void {
+    for (const instance of this.#instances.values()) instance.stop();
     this.#instances.clear();
   }
 
   async create({ id = crypto.randomUUID(), params }: { id?: string; params?: unknown } = {}) {
     if (this.#instances.has(id)) throw new Error("instance.already_exists");
-    const instance = new WorkflowInstance(id);
+    const instance = new WorkflowInstance(id, this.#track);
     this.#instances.set(id, instance);
     const event = {
       payload: structuredClone(params),
@@ -65,9 +66,7 @@ export class Workflow {
       workflowName: this.#name,
     };
     const context = { waitUntil: this.#track, passThroughOnException() {} };
-    this.#track(
-      instance.start((step) => new (this.#class())(context, this.#env()).run(event, step)),
-    );
+    void instance.start((step) => new (this.#class())(context, this.#env()).run(event, step));
     return instance;
   }
 
@@ -92,23 +91,42 @@ class WorkflowInstance {
   #events: { type: string; payload: unknown }[] = [];
   #waiting = new Map<string, (payload: unknown) => void>();
   #undo: Undo[] = [];
+  readonly #track: (work: unknown) => void;
+  /** Ends the work that a test waits for: none goes on while it waits for an event. */
+  #rest: () => void = () => {};
 
-  constructor(id: string) {
+  constructor(id: string, track: (work: unknown) => void) {
     this.id = id;
+    this.#track = track;
   }
 
   async start(run: (step: WorkflowStep) => Promise<unknown>): Promise<void> {
+    this.#work();
     // After `create()` has answered.
     await Promise.resolve();
     this.#set({ status: "running" });
+    const stopped = () => this.#status.status === "terminated";
     try {
-      const output = await run(new WorkflowStep((type) => this.#event(type), this.#undo));
+      const output = await run(new WorkflowStep((type) => this.#event(type), this.#undo, stopped));
       this.#set({ status: "complete", output });
     } catch (error) {
       await this.#rollback(error as Error);
       const { name, message } = error instanceof FatalError ? fatal : (error as Error);
       this.#set({ status: "errored", output: null, error: { name, message } });
     }
+    this.#rest();
+  }
+
+  #work(): void {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.#rest = resolve;
+    this.#track(promise);
+  }
+
+  /** No step runs from now on. */
+  stop(): void {
+    this.#status = { status: "terminated" };
+    this.#rest();
   }
 
   // One that was terminated stays so.
@@ -130,22 +148,33 @@ class WorkflowInstance {
   }
 
   async sendEvent({ type, payload }: { type: string; payload?: unknown }): Promise<void> {
+    if (this.#status.status === "terminated") return;
     const waiting = this.#waiting.get(type);
+    if (!waiting) {
+      this.#events.push({ type, payload });
+      return;
+    }
     this.#waiting.delete(type);
-    if (waiting) this.#set({ status: "running" });
-    if (waiting) waiting(payload);
-    else this.#events.push({ type, payload });
+    if (this.#waiting.size === 0) this.#work();
+    this.#set({ status: "running" });
+    waiting(payload);
   }
 
   async terminate({ rollback = false } = {}): Promise<void> {
+    if (["complete", "errored", "terminated"].includes(this.#status.status)) {
+      throw new Error(
+        "WorkflowError: (instance.cannot_terminate) Cannot terminate instance since its on a finite state",
+      );
+    }
+    this.stop();
     if (rollback) await this.#rollback(new Error("The instance was terminated."));
-    this.#status = { status: "terminated" };
   }
 
   #event(type: string): Promise<unknown> {
     const index = this.#events.findIndex((event) => event.type === type);
     if (index !== -1) return Promise.resolve(this.#events.splice(index, 1)[0]!.payload);
     this.#set({ status: "waiting" });
+    this.#rest();
     return new Promise((resolve) => this.#waiting.set(type, resolve));
   }
 }
@@ -172,17 +201,25 @@ async function attempt<T>(config: Config | undefined, run: (attempt: number) => 
 class WorkflowStep {
   readonly #event: (type: string) => Promise<unknown>;
   readonly #undo: Undo[];
+  readonly #stopped: () => boolean;
   #counts = new Map<string, number>();
 
-  constructor(event: (type: string) => Promise<unknown>, undo: Undo[]) {
+  constructor(event: (type: string) => Promise<unknown>, undo: Undo[], stopped: () => boolean) {
     this.#event = event;
     this.#undo = undo;
+    this.#stopped = stopped;
+  }
+
+  // The code after a step does not run in an instance that was terminated.
+  async #orNever<T>(value: T): Promise<T> {
+    return this.#stopped() ? new Promise<never>(() => {}) : value;
   }
 
   /** `do(name, run)`, with a config before `run`, and how to roll the step back after it. */
   async do<T>(name: string, ...args: unknown[]): Promise<T> {
     const config = typeof args[0] === "function" ? undefined : (args.shift() as Config);
     const [run, options] = args as [(context: StepContext) => Promise<T>, Rollback?];
+    await this.#orNever(undefined);
     const count = (this.#counts.get(name) ?? 0) + 1;
     this.#counts.set(name, count);
     const context = { step: { name, count }, attempt: 1, config: { ...defaults, ...config } };
@@ -192,16 +229,23 @@ class WorkflowStep {
         attempt(options.rollbackConfig, () => options.rollback({ ctx: context, error, output })),
       );
     }
-    return (output = await attempt(config, async (count) => {
+    output = await attempt(config, async (count) => {
+      await this.#orNever(undefined);
       context.attempt = count;
       return structuredClone(await run(context));
-    }));
+    });
+    return this.#orNever(output);
   }
 
-  async sleep(_name: string, _duration: string | number): Promise<void> {}
-  async sleepUntil(_name: string, _time: Date | number): Promise<void> {}
+  async sleep(_name: string, _duration: string | number): Promise<void> {
+    return this.#orNever(undefined);
+  }
+  async sleepUntil(_name: string, _time: Date | number): Promise<void> {
+    return this.#orNever(undefined);
+  }
 
   async waitForEvent(_name: string, { type }: { type: string; timeout?: string | number }) {
+    await this.#orNever(undefined);
     return { type, payload: await this.#event(type), timestamp: new Date() };
   }
 }

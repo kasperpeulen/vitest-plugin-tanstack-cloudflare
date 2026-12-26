@@ -38,6 +38,12 @@ jobs:
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with: { cache: true, require-lockfile: true }
       - run: pnpm exec playwright install --only-shell chromium
+      # The package as it is published, in place of its source.
+      - run: |
+          pnpm pack --out package.tgz
+          rm examples/notes/node_modules/vitest-plugin-tanstack-cloudflare
+          tar xzf package.tgz -C examples/notes/node_modules
+          mv examples/notes/node_modules/{package,vitest-plugin-tanstack-cloudflare}
       - run: pnpm --filter notes test
         env:
           TANSTACK_CLOUDFLARE_MODE: ${{ matrix.mode }}

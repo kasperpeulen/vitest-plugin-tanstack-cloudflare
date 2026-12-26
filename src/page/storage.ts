@@ -26,25 +26,6 @@ export type Items = {
   readonly size: number;
 };
 
-/** The items of a `Storage` of the browser's, as a map. */
-export function itemsOfStorage(storage: Storage): Items {
-  return {
-    get: (key) => storage.getItem(key) ?? undefined,
-    set: (key, value) => storage.setItem(key, value),
-    delete(key) {
-      const had = storage.getItem(key) !== null;
-      storage.removeItem(key);
-      return had;
-    },
-    has: (key) => storage.getItem(key) !== null,
-    clear: () => storage.clear(),
-    keys: () => Array.from({ length: storage.length }, (_, index) => storage.key(index)!),
-    get size() {
-      return storage.length;
-    },
-  };
-}
-
 // The items of each `Storage` that `storageOf()` made, as they are now.
 const sources = new WeakMap<object, () => Items>();
 const itemsOf = (storage: Storage) => sources.get(storage)!();

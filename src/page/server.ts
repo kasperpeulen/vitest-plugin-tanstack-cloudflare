@@ -3,7 +3,14 @@ import {
   enterAmbientScope,
   resetAsyncLocalStorage,
 } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage";
-import { env, runRequest, setMain, untilDone, type RequestWork } from "../cloudflare/workers.ts";
+import {
+  env,
+  runRequest,
+  setMain,
+  untilDone,
+  waitUntil,
+  type RequestWork,
+} from "../cloudflare/workers.ts";
 import { registry } from "./registry.ts";
 
 // The Worker of the app in the tab, with one request of the browser at a
@@ -37,7 +44,12 @@ let generation = 0;
  * itself while it handles another, which cannot wait for that one to finish.
  */
 export function handleByWorker(request: Request, nested = false): Promise<Response> {
-  if (nested) return handle(request).then(({ response }) => response);
+  if (nested) {
+    const handled = handle(request);
+    // The request that made it is not done before this one is.
+    waitUntil(handled.then(({ finished }) => finished));
+    return handled.then(({ response }) => response);
+  }
   const requested = generation;
   const result = queue.then(() => {
     if (requested !== generation) {

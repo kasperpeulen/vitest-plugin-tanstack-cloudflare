@@ -74,6 +74,14 @@ async function afterRenderingStep(): Promise<void> {
   await afterQueuedTasks();
 }
 
+// Those that a script started, which the CSS above does not reach.
+function endAnimations(): void {
+  for (const animation of document.getAnimations()) {
+    if (animation.effect?.getComputedTiming().endTime === Infinity) animation.cancel();
+    else animation.finish();
+  }
+}
+
 // The height of the page at the height of the viewport, the larger of the two.
 function measureHeight(frame: HTMLElement, height: number): number {
   frame.style.height = `${height}px`;
@@ -88,13 +96,16 @@ async function sizeViewport({ width, height }: typeof mobile): Promise<void> {
   const frame = window.frameElement as HTMLElement;
   const frameStyle = frame.style.cssText;
   const resized = window.innerWidth !== width;
+  let shown = resized ? 0 : window.innerHeight;
   try {
     frame.style.width = `${width}px`;
     let full = measureHeight(frame, height);
     for (let count = 0; count < 3; count++) {
       frame.style.height = `${full}px`;
       await page.viewport(width, full);
-      await afterRenderingStep();
+      if (shown !== full) await afterRenderingStep();
+      shown = full;
+      endAnimations();
       await waitForAssets(resized);
       const now = measureHeight(frame, height);
       frame.style.height = `${full}px`;

@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { transformAsyncFunctions } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage-transform";
 import { createFilter, normalizePath, transformWithOxc, type Plugin } from "vite";
+import { configDefaults } from "vitest/config";
 import { registryGlobal } from "../page/registry.ts";
 import { SERVER } from "./environments.ts";
 
@@ -137,9 +138,11 @@ export function serverCode(): Plugin {
     configResolved(config) {
       cacheDir = `${normalizePath(path.resolve(config.root, config.cacheDir))}/`;
       const { test = {} } = config as { test?: TestFiles };
-      const { dir = config.root, include = [], setupFiles = [] } = test;
-      const files = [...include, ...[setupFiles].flat()].map((file) => path.resolve(dir, file));
-      if (files.length) isTestFile = createFilter(files);
+      const { dir = config.root, include = configDefaults.include, setupFiles = [] } = test;
+      isTestFile = createFilter([
+        ...include.map((file) => path.resolve(dir, file)),
+        ...[setupFiles].flat().map((file) => path.resolve(config.root, file)),
+      ]);
     },
     transform: {
       filter: { code: mentions },

@@ -126,6 +126,7 @@ export class OrderFlow extends WorkflowEntrypoint<{ MEDIA: R2Bucket }, Order> {
       { rollback: async ({ output }) => log(`refund ${output}`) },
     );
     const paid = wait && (await step.waitForEvent<{ by: string }>("paid", { type: "paid" }));
+    if (paid) await step.do("ship", () => log("ship"));
     return { ...reserved, attempts, ...(paid && { by: paid.payload.by }) };
   }
 }

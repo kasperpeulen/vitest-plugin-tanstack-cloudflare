@@ -23,6 +23,7 @@ const [
   import("./page.ts"),
   import("./watch-dom.ts"),
 ]);
+if (isFirstFile) void page.fetchAppAhead();
 // In the setup file, so that its first load does not count for a test's timeout.
 await loadWorker();
 restoreBindings();
@@ -31,8 +32,9 @@ if (isFirstFile) answerElements();
 page.forgetHeardVersions();
 
 if (options.speedFeatures.watchDom) {
-  watch.watchPolls(expect, () => vi.isFakeTimers());
-  watch.watchLocators();
+  const fakeTimers = () => vi.isFakeTimers();
+  watch.watchPolls(expect, fakeTimers);
+  watch.watchLocators(fakeTimers);
 }
 
 // Also before a test: Vitest skips the other `afterEach` hooks when one throws.

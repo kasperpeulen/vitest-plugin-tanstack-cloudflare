@@ -72,11 +72,15 @@ test("loads another page for a link, and follows redirects with their cookies", 
   expect(await json("/api/headers")).toMatchObject({ cookie: "a=1; b=2" });
 });
 
-test("has the Worker answer an <img>, with the cookies of the page", async () => {
-  await renderServer({ url: "/", headers: { cookie: "width=30" } });
+// Twice at one URL, which a browser would not ask for again.
+test.for([30, 60])("has the Worker answer an <img>, by the cookie width=%i", async (width) => {
+  await renderServer({ url: "/", headers: { cookie: `width=${width}` } });
   const image = document.body.appendChild(new Image());
-  image.src = "/api/photo?of=this-test";
-  await expect.poll(() => image.naturalWidth).toBe(30);
+  image.src = "/api/photo";
+  await expect.poll(() => image.naturalWidth).toBe(width);
+  expect(document.cookie).toContain("photo=seen");
+  await cleanup();
+  expect(document.cookie).not.toContain("photo=seen");
 });
 
 test("leaves the router of a page behind, also when it navigates later", async () => {

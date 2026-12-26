@@ -58,7 +58,7 @@ function browserHeaders(
   add("sec-fetch-dest", navigation ? "document" : "empty");
   if (method !== "GET" && method !== "HEAD") add("origin", url.origin);
   if (credentials) {
-    const cookie = from.cookieHeader();
+    const cookie = from.cookieHeader(url.pathname);
     if (cookie) add("cookie", cookie);
   }
   return headers;
@@ -85,7 +85,7 @@ export async function sendRequest(request: Request, sending: Sending): Promise<R
       handleByWorker(new registry.Request(url, { method, headers, body, signal: request.signal })),
       request.signal,
     );
-    if (credentials) from.receive(response.headers.getSetCookie());
+    if (credentials) from.receive(response.headers.getSetCookie(), url.pathname);
 
     const location = redirects.has(response.status) ? response.headers.get("location") : null;
     if (location === null || request.redirect === "manual") {
@@ -142,6 +142,11 @@ export function pageFetch(store: () => PageStore): typeof fetch {
       from: store(),
       credentials: request.credentials !== "omit",
     });
+    // Nor what a redirect is that it does not follow.
+    if (request.redirect === "manual" && redirects.has(response.status)) {
+      const type = { value: "opaqueredirect" };
+      return Object.defineProperties(Response.error(), { type, url: { value: request.url } });
+    }
     // A browser never shows a script the `Set-Cookie` headers.
     response.headers.delete("set-cookie");
     return response;

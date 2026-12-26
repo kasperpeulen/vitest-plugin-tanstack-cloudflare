@@ -23,7 +23,12 @@ export const Route = createFileRoute("/api/$")({
         switch (params._splat) {
           case "photo":
             done.push(url.search);
-            return new Response(photo(request), { headers: { "content-type": "image/svg+xml" } });
+            return new Response(photo(request), {
+              headers: {
+                "content-type": "image/svg+xml",
+                ...(!url.search && { "set-cookie": "photo=seen; Path=/" }),
+              },
+            });
           case "photos":
             return Response.json(done.splice(0).sort());
           case "headers":
@@ -45,6 +50,16 @@ export const Route = createFileRoute("/api/$")({
             });
           case "store-inner":
             return new Response("ok");
+          case "outer":
+            return fetch(new URL("/api/later", url));
+          case "private":
+            return new Response("ok", {
+              headers: [
+                ["set-cookie", "secret=1; Path=/api/private"],
+                ["set-cookie", "short=1; Path=/; Max-Age=10"],
+                ["set-cookie", "here=1"],
+              ],
+            });
           case "later":
             waitUntil(
               new Promise<void>((resolve) => setTimeout(resolve, 20)).then(

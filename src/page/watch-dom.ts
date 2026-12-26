@@ -73,7 +73,7 @@ type Locator = {
 };
 
 /** Has the locators of `vitest/browser` do the same. */
-export function watchLocators(): void {
+export function watchLocators(fakeTimers: () => boolean): void {
   let prototype = Object.getPrototypeOf(vitestPage.getByText("")) as Locator | null;
   while (prototype && !Object.hasOwn(prototype, "findElement")) {
     prototype = Object.getPrototypeOf(prototype) as Locator | null;
@@ -86,6 +86,7 @@ export function watchLocators(): void {
       globalThis as { __vitest_browser_runner__?: Runner }
     ).__vitest_browser_runner__?.runner?._deadline?.derive();
   async function findElement(this: Locator, options: Find = {}): Promise<Element> {
+    if (fakeTimers()) return vitest.call(this, options);
     const { strict = true, timeout = deadline() ?? 60_000 } = options;
     const start = performance.now();
     for (;;) {
