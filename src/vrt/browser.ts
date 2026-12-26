@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 // The browser of the screenshots: Chromium in Playwright's own image, in
@@ -23,6 +26,20 @@ function state(): string | undefined {
   }
 }
 
+/** The directory of the project's own Playwright, which has to be the one of the image. */
+function playwrightCore(): string {
+  const playwright = createRequire(import.meta.resolve("@vitest/browser-playwright"));
+  const core = createRequire(playwright.resolve("playwright/package.json"));
+  const manifest = core.resolve("playwright-core/package.json");
+  const { version: installed } = JSON.parse(readFileSync(manifest, "utf8")) as { version: string };
+  if (installed !== version) {
+    throw new Error(
+      `The screenshots need playwright ${version}, as in their image, and this is ${installed}.`,
+    );
+  }
+  return path.dirname(manifest);
+}
+
 async function answers(): Promise<boolean> {
   try {
     await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) });
@@ -35,18 +52,21 @@ async function answers(): Promise<boolean> {
 export async function setup(): Promise<void> {
   const current = state();
   if (current !== `${image} true`) {
+    const core = playwrightCore();
     if (current !== undefined) docker("rm", "--force", container);
     // The page opens the servers of Vitest on 127.0.0.1, so on the network of
     // the host. The rest as Playwright's docs run its image.
     const options = ["--network", "host", "--init", "--ipc", "host", "--user", "pwuser"];
     // The references are of amd64: arm64 renders other pixels.
     options.push("--platform", "linux/amd64", "--workdir", "/home/pwuser");
-    const command = ["npx", "--yes", `playwright@${version}`, "run-server"];
     // `--unsafe` lets Vitest pass Chromium its arguments.
-    command.push("--port", String(port), "--host", "127.0.0.1", "--unsafe");
-    docker("run", "--detach", "--name", container, ...options, image, ...command);
+    const command = ["node", "playwright-core/cli.js", "run-server", "--unsafe"];
+    command.push("--port", String(port), "--host", "127.0.0.1");
+    docker("create", "--name", container, ...options, image, ...command);
+    // A copy and not a mount: the container outlives a run, and maybe the project.
+    docker("cp", core, `${container}:/home/pwuser/playwright-core`);
+    docker("start", container);
   }
-  // Its first start fetches Playwright from npm.
   const deadline = Date.now() + 60_000;
   while (!(await answers()) || state() !== `${image} true`) {
     // Not running: another server has the port.

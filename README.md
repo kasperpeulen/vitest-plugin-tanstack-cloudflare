@@ -136,7 +136,7 @@ Now every test that passes also compares the page it leaves open with two refere
 
 One pixel that differs fails the test, and that works because every machine renders the same ones:
 
-- Chromium runs in Playwright's `linux/amd64` image, one for each tab, pinned by its digest. The first run starts the container, and it stays up for the next. You need Docker, Playwright 1.66 like the image, and on a Mac [host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop) on.
+- Chromium runs in Playwright's `linux/amd64` image, one for each tab, pinned by its digest. The first run starts the container, and it stays up for the next. You need Docker, `playwright` 1.66.0 like the image, and on a Mac [host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop) on.
 - Flags of Chromium turn off what depends on the CPU or on the frame before.
 - A capture waits for fonts, images and the page's own reaction to its size, and for nothing else. So end a test with an assertion on what the page shows, and not on its URL.
 - A font with `font-display: optional` gets `swap`: otherwise it only shows if it is there within 100 ms.
@@ -153,7 +153,7 @@ Keep the references in [Git LFS](https://git-lfs.com), with this in `.gitattribu
 **/__screenshots__/**/*.png filter=lfs diff=lfs merge=lfs -text
 ```
 
-The [CI of this repository](.github/workflows/ci.yml) keeps the LFS objects in a cache, so a run only downloads new ones. It compares 1000 screenshots on a [Ubicloud](https://www.ubicloud.com) runner with references that were made on another computer. What that takes, in fast mode with a tab per core:
+The [CI of this repository](.github/workflows/ci.yml) keeps the LFS objects in a cache, so a run only downloads new ones. Its first step starts the `docker pull` of the image in the background, so that the download overlaps with the checkout and the install: do the same in yours. It compares 1000 screenshots on a [Ubicloud](https://www.ubicloud.com) runner with references that were made on another computer. What that takes, in fast mode with a tab per core:
 
 | Runner                | The tests | The whole job | Per million screenshots |
 | --------------------- | --------: | ------------: | ----------------------: |
