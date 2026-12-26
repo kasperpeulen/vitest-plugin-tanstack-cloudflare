@@ -37,7 +37,8 @@ async function open(url: string, width: string) {
   await newBrowserContext();
   await env.DB.prepare("insert into people (name) values ('Ada')").run();
   const photo = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="10"/>`;
-  await env.MEDIA.put("photo", photo, { httpMetadata: { contentType: "image/svg+xml" } });
+  const httpMetadata = { contentType: "image/svg+xml", cacheControl: "max-age=3600" };
+  await env.MEDIA.put("photo", photo, { httpMetadata });
   await env.MEDIA.put("silence.wav", wav(), { httpMetadata: { contentType: "audio/wav" } });
   const { response } = await renderServer({ url });
   return response!.text();

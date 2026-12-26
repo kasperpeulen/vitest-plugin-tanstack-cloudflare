@@ -6,7 +6,8 @@ type Shared = typeof globalThis & {
  * The compiled module at `url`, one for all the frames of a tab: Safari keeps
  * the machine code of every compile, and a phone has room for few. The top
  * window compiles it, as it outlives its frames, and each frame gets a copy of
- * its own, which shares that code. `undefined` when that fails.
+ * its own, which shares that code: PGlite hung in Safari on a module of another
+ * window. `undefined` when that fails.
  */
 export async function sharedModule(url: string): Promise<WebAssembly.Module | undefined> {
   const top = topWindow();

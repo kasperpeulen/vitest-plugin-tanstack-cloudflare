@@ -166,6 +166,14 @@ describe.each(["production", "host"])("built in mode %s", (mode) => {
       }
     });
 
+    test("asks again for the next document in the same tab", async ({ open, expect }) => {
+      const page = await open("/people", 50);
+      await expect.poll(() => widthOf(page, "A photo in R2")).toBe(50);
+      await page.goto(new URL("/story.html?url=/people&width=60", page.url()).href);
+      await page.getByRole("heading", { name: "People" }).waitFor();
+      await expect.poll(() => widthOf(page, "A photo in R2")).toBe(60);
+    });
+
     test("answers a player that asks for a part of a file", async ({ open, expect }) => {
       const page = await open("/");
       const { duration, range, status } = await page.evaluate(async () => {

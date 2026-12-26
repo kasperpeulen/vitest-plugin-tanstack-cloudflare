@@ -179,7 +179,8 @@ void open();
 This works with `vite dev`, and `vite build` makes it a directory of files, for any static host: the Worker, its migrations and SQLite are in it. [`test/static`](test/static) builds one, and opens it in Chromium and WebKit.
 
 - **Everyone can read what is in the build**: the code of your Worker, its migrations and the `vars`. Give it made-up values, and put it behind a login if the code is not public.
-- **It has to be at the root of its domain**, as the app is, and at `https:` or `localhost`.
+- **Give it a domain of its own**, at `https:` or `localhost`. A page takes the URL of the app that it shows, like `/profile`, and a reload asks the static host for a file with that name.
+- **What is in `assets/` or `public/` is a file, and any other URL is the app's.** So do not have your build put images, fonts or stylesheets elsewhere.
 - **A Service Worker** passes what an `<img>`, a `<video>` or a font asks for to the page that shows it, and the app's Worker answers there. A page has only one Service Worker, so another one, like that of MSW, does not go with it.
 - **In Safari, frames that ask for one URL at the same time get one image**, that of the first frame. So give a photo that differs between two of them another name.
 - **Keep `await renderServer()` out of the top level of a module.** In a build, what the app loads later can wait for that module.

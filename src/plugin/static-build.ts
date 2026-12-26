@@ -87,7 +87,7 @@ export function staticBuild(environments: Environments): StaticBuild {
     configResolved(resolved) {
       config = resolved;
       if (config.command !== "build") return;
-      if (!/^(\/|https?:)/.test(config.base)) {
+      if (!config.base.startsWith("/")) {
         throw new Error(
           `vitest-plugin-tanstack-cloudflare: a static build needs a \`base\` that starts with "/", and not ` +
             `${JSON.stringify(config.base)}: a page of the app changes the URL that it would be relative to.`,

@@ -37,8 +37,9 @@ async function askPage(request, clientId) {
   const answer = await answered;
   if (!answer) return;
   const response = new Response(answer.body, answer);
-  // Another page can have something else at this URL. Without this WebKit shows
-  // the image that the first one got, also one with `no-store`.
+  // Another page, or the next one here, can have something else at this URL.
+  // Without this a browser shows the image it has, also after a `max-age` of the
+  // Worker, and WebKit does with `no-store` too.
   response.headers.set("vary", "*");
   return response;
 }
