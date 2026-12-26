@@ -102,6 +102,11 @@ describe.each(["production", "host"])("built in mode %s", (mode) => {
         await page.evaluate((url) => story.open(url, "20"), url);
         expect(new URL(page.url()).pathname).toBe(url);
       }
+      const late = await page.evaluate(async () => {
+        const response = await story.handleRequest("/api/late");
+        return response.json() as Promise<unknown>;
+      });
+      expect(late).toEqual({ late: "late" });
       expect(scripts).toEqual([]);
     });
 

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { toRunnerModule } from "@kasperpeulen/vitest-plugin-rsc/internal/static-build";
-import { parseAst, type Plugin, type ResolvedConfig, type Rolldown } from "vite";
+import { parseAst, type Plugin, type ResolvedConfig, type Rolldown, Visitor } from "vite";
 import { CLIENT, ENTRY } from "../page/browser-entries.ts";
 import { APP, type Environments } from "./environments.ts";
 
@@ -35,7 +35,12 @@ const serviceWorkerFile = new URL("../page/service-worker.js", import.meta.url);
 
 const LAYERS = "virtual:vitest-plugin-rsc/layers";
 const WORKER = "virtual:tanstack-cloudflare/main";
+/** Vite's own, which a page that does not run the app can have too. */
+const PRELOAD_HELPER = "\0vite/preload-helper.js";
 const HOST_MODULES = "virtual:vitest-plugin-rsc/host-modules";
+
+/** The name of the chunk with the app's Worker. */
+const workerChunk = "worker";
 
 const inputs = { client: CLIENT, entry: ENTRY };
 const idOf = (url: string) => url.replace("/@id/", "");
@@ -62,7 +67,7 @@ export function staticBuild(environments: Environments): StaticBuild {
   const first: Plugin = {
     name: "tanstack-cloudflare:static-build",
     enforce: "pre",
-    config(_, { command }) {
+    config(user, { command }) {
       if (command !== "build") return;
       return {
         // One compiler for both environments: it has the server functions of both.
@@ -81,11 +86,13 @@ export function staticBuild(environments: Environments): StaticBuild {
           },
           [environments.server]: {
             build: {
-              // What an `import()` of the Worker needs is there already, except for its CSS.
-              modulePreload: {
-                resolveDependencies: (_, files, { hostType }) =>
-                  hostType === "html" ? files : files.filter((file) => file.endsWith(".css")),
-              },
+              // What an `import()` of the Worker needs is there already.
+              ...(user.build?.modulePreload === undefined && {
+                modulePreload: {
+                  resolveDependencies: (_, files, { hostId }) =>
+                    path.posix.basename(hostId).startsWith(`${workerChunk}-`) ? [] : files,
+                },
+              }),
               rolldownOptions: {
                 output: {
                   // Also a module that ends up in another chunk runs in the order of the
@@ -93,7 +100,9 @@ export function staticBuild(environments: Environments): StaticBuild {
                   strictExecutionOrder: true,
                   // A Worker is one file on Cloudflare too. In chunks, every route that a page
                   // is the first to ask for would load a chain of them, one after the other.
-                  codeSplitting: { groups: [{ name: "worker", test: (id) => ofWorker.has(id) }] },
+                  codeSplitting: {
+                    groups: [{ name: workerChunk, priority: 100, test: (id) => ofWorker.has(id) }],
+                  },
                 },
               },
             },
@@ -161,9 +170,13 @@ export default { ${APP}: { base, ...${JSON.stringify({ entries, modules })} } };
         const { importedIds, dynamicallyImportedIds } = this.getModuleInfo(id)!;
         for (const imported of [...importedIds, ...dynamicallyImportedIds]) {
           // Not one that is external.
-          if (this.getModuleInfo(imported)) ofWorker.add(imported);
+          if (this.getModuleInfo(imported) && imported !== PRELOAD_HELPER) ofWorker.add(imported);
         }
       }
+    },
+    // The name of a file is made before `importWithinWorker()` changes it, so what that does is in it.
+    augmentChunkHash({ moduleIds }) {
+      if (moduleIds.includes(`\0${WORKER}`)) return `${importWithinWorker}${loadOf}`;
     },
     generateBundle: {
       order: "post",
@@ -225,27 +238,38 @@ function importWithinWorker(bundle: Rolldown.OutputBundle): void {
     if (load) indexOf.set(chunk.fileName, loads.push(load) - 1);
   }
   const directory = path.posix.dirname(worker.fileName);
-  const code = worker.code.replace(
-    /\bimport\((["'`])(\.\.?\/[^"'`]+)\1\)/g,
-    (original, _, specifier: string) => {
-      const index = indexOf.get(path.posix.join(directory, specifier));
-      if (index === undefined) return original;
+  let name = "__inWorker";
+  while (worker.code.includes(name)) name += "_";
+  let { code } = worker;
+  new Visitor({
+    ImportExpression({ start, end, source }) {
+      const specifier =
+        source.type === "TemplateLiteral" ? source.quasis[0]!.value.cooked : literalOf(source);
+      const index = indexOf.get(path.posix.join(directory, String(specifier)));
+      if (index === undefined) return;
+      const call = `${name}(${index})`;
       // As long as it was: the source map is right for what comes after it.
-      return `__inWorker(${index})`.padEnd(original.length);
+      if (call.length <= end - start) {
+        code = code.slice(0, start) + call.padEnd(end - start) + code.slice(end);
+      }
     },
-  );
+  }).visit(parseAst(worker.code));
   if (code === worker.code) return;
-  worker.code = `${code}
-function __inWorker(i){return __inWorker[i]??=import(${JSON.stringify(`./${path.posix.basename(worker.fileName)}`)}).then([${loads.join()}][i])}
-`;
+  const self = JSON.stringify(`./${path.posix.basename(worker.fileName)}`);
+  const own = `function ${name}(i){return ${name}[i]??=import(${self}).then([${loads.join()}][i])}`;
+  // Where the source map is, is said last.
+  const end = code.lastIndexOf("\n//# sourceMappingURL=");
+  worker.code = end < 0 ? `${code}\n${own}\n` : `${code.slice(0, end)}\n${own}${code.slice(end)}`;
 }
+
+const literalOf = (node: object) => (node as { value?: unknown }).value;
 
 /** What `chunk` does, as a function of the exports of the Worker's chunk. `undefined` when it does more than that. */
 function loadOf(chunk: Rolldown.OutputChunk, worker: Rolldown.OutputChunk): string | undefined {
   const nameOf = (node: { type: string }) =>
     node.type === "Identifier"
       ? (node as unknown as { name: string }).name
-      : String((node as unknown as { value: unknown }).value);
+      : String(literalOf(node));
   const imported = new Map<string, string>();
   const starts: string[] = [];
   const exported: string[] = [];
@@ -264,6 +288,13 @@ function loadOf(chunk: Rolldown.OutputChunk, worker: Rolldown.OutputChunk): stri
       const start = call.callee.type === "Identifier" && imported.get(call.callee.name);
       if (!start) return;
       starts.push(`await ${start}();`);
+    } else if (node.type === "ExportDefaultDeclaration") {
+      // Of CommonJS: what its `require` returns, the same every time.
+      const { declaration: call } = node;
+      if (call.type !== "CallExpression" || call.arguments.length > 0) return;
+      const required = call.callee.type === "Identifier" && imported.get(call.callee.name);
+      if (!required) return;
+      exported.push(`default:${required}()`);
     } else if (node.type === "ExportNamedDeclaration" && !node.source && !node.declaration) {
       for (const { local, exported: name } of node.specifiers) {
         const value = imported.get(nameOf(local));
