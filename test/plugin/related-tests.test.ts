@@ -168,6 +168,22 @@ describe("of a copy of that app", () => {
     ]);
   });
 
+  test("what a page leads to is found again with what Vitest kept", async () => {
+    // Also of a test file in the directory of the app.
+    vi.stubEnv("TESTS", app);
+    write({
+      "app/setup.ts": "",
+      "app/src/form.test.ts": opens("/form"),
+      "app/src/people.test.ts": opens("/people"),
+    });
+    for (const _ of ["cold", "warm"]) {
+      expect(await find("src/routes/styled.tsx", "src/routes/people.tsx")).toEqual([
+        ["form"],
+        ["people"],
+      ]);
+    }
+  });
+
   test("the routes that TanStack makes of other files are found", async () => {
     write({
       ...route("files"),

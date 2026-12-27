@@ -139,7 +139,9 @@ test.each([
 test.each([
   ['renderServer({ url: "/notes", ssr: true })', ["/notes"]],
   ["renderServer({ url: `/notes/${id}` })", ["/notes/\0"]],
-  ["renderServer({ url: `/${kind}/${id}?full` })", [undefined]],
+  ["renderServer({ url: `/${kind}/${id}?full` })", ["/\0/\0?full"]],
+  ["renderServer()", ["/"]],
+  ["renderServer({ ssr: true })", ["/"]],
   ['app.handleRequest("/api/notes", { method: "POST" })', ["/api/notes"]],
   ["renderServer({ url })", [undefined]],
   ['renderServer({ url: "/notes", ...options })', [undefined]],

@@ -90,7 +90,8 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
     resolveId: {
       order: "pre",
       async handler(id, importer, options) {
-        if (!importer || leadsNowhere(id) || isRoute(id)) return;
+        // Vite has an `index.html` import the URLs of a module that Vitest kept, which are as they should.
+        if (!importer || !isScript(fileOf(importer)) || leadsNowhere(id) || isRoute(id)) return;
         const ends = leadsNowhere(importer) || knowsItsPages.has(importer);
         // One in the app stays there.
         if (!ends && isInApp(importer)) return;

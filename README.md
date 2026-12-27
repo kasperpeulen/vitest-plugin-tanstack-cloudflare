@@ -134,7 +134,7 @@ And everything that these import. A change of a migration, of `public/`, or of a
 
 So does everything a test file imports. But of the pages that a helper names, only the ones it opens itself count, as in `renderServer({ url: "/sign-in" })`. A URL that it gets, as in `open("/notes")`, is one that the test names.
 
-A test file that names no page has all pages that its helpers name. So give a test that visits a list of pages a list of its own: ten test files that share one list all run for a change of any page in it. And if such a test file has a `renderServer({ url })` itself, that can be any page.
+A test file that names no page has all pages that its helpers name, without those that they lead to. So give a test that visits a list of pages a list of its own: ten test files that share one list all run for a change of any page in it. And if such a test file has a `renderServer({ url })` itself, that can be any page.
 
 In [`examples/notes`](examples/notes), a change of the profile page runs 7 of the 22 test files, and one of the page that edits a note 8. A change of the list of notes, which almost every page links to, runs all.
 

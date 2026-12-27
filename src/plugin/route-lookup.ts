@@ -118,8 +118,8 @@ export function pathsIn(
   const read = new Set<number>();
   const add = (node: ESTree.Node) => {
     const path = pathIn(node);
-    // In the app that one is mostly something else, as in `split("/")`.
-    if (path && (path !== "/" || ofTests)) named.push(path);
+    // In the app these are mostly something else, as in `split("/")` or `${bucket}/${id}/${name}`.
+    if (path && (ofTests || !/^[/\0]+$/.test(path))) named.push(path);
   };
   new Visitor({
     Literal: add,
@@ -134,8 +134,7 @@ export function pathsIn(
       const name = callee.type === "MemberExpression" ? callee.property : callee;
       if (!ofTests || !opens.test(nameOf(name))) return;
       read.add(name.start);
-      const url = pathIn(nameOf(name) === "renderServer" ? urlOf(argument) : argument, false);
-      opened.push(url);
+      opened.push(nameOf(name) === "renderServer" ? urlOf(argument) : pathIn(argument, false));
     },
     // Passed on, or with another name: whoever calls it can open any URL.
     Identifier(node) {
@@ -147,19 +146,17 @@ export function pathsIn(
 
 const nameOf = (node: ESTree.Node) => (node.type === "Identifier" ? node.name : "");
 
-/** The `url` of an object literal, unless a spread or a computed key can be another one. */
-function urlOf(options: ESTree.Node | undefined): ESTree.Node | undefined {
-  if (options?.type !== "ObjectExpression") return;
-  let url: ESTree.Node | undefined;
+/** The URL of `renderServer()`, unless a spread or a computed key can be another one. */
+function urlOf(options: ESTree.Node | undefined): string | undefined {
+  if (!options) return "/";
+  if (options.type !== "ObjectExpression") return;
+  let url: string | undefined = "/";
   for (const property of options.properties) {
     if (property.type !== "Property" || property.computed) return;
-    if (nameOf(property.key) === "url") url = property.value;
+    if (nameOf(property.key) === "url") url = pathIn(property.value, false);
   }
   return url;
 }
-
-/** `/${id}/${name}` says as little as a variable. */
-const onlyExpressions = /^(\/\0+)+\/?([?#]|$)/;
 
 /** The path that a string or a template literal is. What comes before it can be an origin. */
 function pathIn(node: ESTree.Node | undefined, afterExpression = true): string | undefined {
@@ -174,5 +171,5 @@ function pathIn(node: ESTree.Node | undefined, afterExpression = true): string |
     afterExpression ? /^(https?:\/\/[^/]*|\0)(?=\/)/ : /^https?:\/\/[^/]*/,
     "",
   );
-  return path.startsWith("/") && !onlyExpressions.test(path) ? path : undefined;
+  return path.startsWith("/") ? path : undefined;
 }
