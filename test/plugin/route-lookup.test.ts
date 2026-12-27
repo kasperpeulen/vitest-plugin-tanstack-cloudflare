@@ -90,6 +90,8 @@ test("a URL has the basepath, and `to` does not", () => {
     "$",
   ]);
   expect(pagesAt("/app/nl/notes/new", based, "/app")).toEqual(based);
+  // As a template literal, which can be the basepath.
+  expect(namesOf(pagesAt("/\0/team/admin", based, "/app"))).toContain("team.$id");
 });
 
 test("reads the paths that code names", () => {
@@ -109,8 +111,10 @@ test("reads the paths that code names", () => {
 });
 
 test("a function of the app can have the name of one that opens a URL", () => {
-  const code = "const handleRequest = (request) => handler(request); handleRequest(request);";
-  expect(pathsIn(code).opened).toEqual([]);
+  const code =
+    'import * as schema from "./schema"; export * from "./schema"; schema.parse("a/b".split("/"));' +
+    "const handleRequest = (request) => handler(request); handleRequest(request);";
+  expect(pathsIn(code)).toEqual({ named: [], opened: [] });
 });
 
 test.each([

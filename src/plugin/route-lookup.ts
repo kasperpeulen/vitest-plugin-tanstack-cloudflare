@@ -57,7 +57,9 @@ export function routesAt(path: string, routes: Route[], basepath = ""): Route[] 
   const segments = segmentsOf(path.replace(/[?#].*$/, ""));
   const base = segmentsOf(basepath);
   const found = routesOfPath(segments, routes);
-  if (!base.length || base.some((segment, i) => segment !== segments[i])) return found;
+  const isBase = (segment: string, i: number) =>
+    segment === segments[i] || segments[i]?.includes(PLACEHOLDER);
+  if (!base.length || !base.every(isBase)) return found;
   return [...new Set([...found, ...routesOfPath(segments.slice(base.length), routes)])];
 }
 
@@ -94,8 +96,11 @@ const opens = /^(renderServer|handleRequest)$/;
 
 // Which code can call them. A test can have them from a helper, under any name of a module. The
 // app does not import them, but often has a `handleRequest()` of its own.
-const canOpen =
-  /\brenderServer\b|vitest-plugin-tanstack-cloudflare\/test|\b(import|export)\s*(\*|\{[^}]*\bhandleRequest\b[^}]*\}\s*from\b)/;
+const canOpen = [
+  /\brenderServer\b|vitest-plugin-tanstack-cloudflare\/test/,
+  /\b(import|export)\s*\{[^}]*\bhandleRequest\b[^}]*\}\s*from\b/,
+  /\bimport\s*\*\s*as\s+([\w$]+)[^]*\b\1\.handleRequest\b/,
+];
 
 /**
  * The paths that the code of a module has, and those of the URLs it opens:
@@ -103,7 +108,7 @@ const canOpen =
  */
 export function pathsIn(
   code: string,
-  ofTests = canOpen.test(code),
+  ofTests = canOpen.some((pattern) => pattern.test(code)),
 ): { named: string[]; opened: (string | undefined)[] } {
   const named: string[] = [];
   const opened: (string | undefined)[] = [];
