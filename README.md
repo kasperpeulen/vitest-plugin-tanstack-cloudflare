@@ -141,9 +141,10 @@ In [`examples/notes`](examples/notes), a change of the profile page runs 7 of th
 **It can miss a test, so have CI run all of them.** It does not see:
 
 - a page that a test only gets to in two steps or more, or through a link in a layout, like a menu. Of the 69 times that a test file of `examples/notes` gets to a page, it misses 6. Name the page in the test, as in `expect(location.pathname).toBe("/profile")`, and it counts;
-- a path that is not whole in the code of the app: a `to` like `./edit`, or one that the code puts together. And `/` only counts there as a `to`, `href` or `url`, as it is mostly something else;
+- a path that is not whole in the code of the app: a `to` like `./edit`, one that the code puts together, or one without any text, like `` `/${slug}` ``. And `/` only counts there as a `to`, `href` or `url`, as it is mostly something else;
 - a page that only a helper names, if the test file names another one: `openNote(1)`, with an ``open(`/notes/${id}`)`` in the helper. With a `renderServer()` there it counts;
-- a `basepath` that is not in `start.router` of the plugin's options, or another rewrite of the URL, if a route takes the URL as it is;
+- a URL that a test file has from elsewhere or puts together, if it names another page;
+- a `basepath` that is not in `start.router` of the plugin's options, or another rewrite of the URL, if the test file names another page or a route takes the URL as it is;
 - a route that no test opens, names, or gets to in one step. `--changed` then says "No affected test files found", and watch mode runs every test;
 - a stylesheet, a font or an image outside of `src/` and `public/` that only a stylesheet has;
 - a new version of a package in the lockfile, or a file that is gone when no other file changed with it.

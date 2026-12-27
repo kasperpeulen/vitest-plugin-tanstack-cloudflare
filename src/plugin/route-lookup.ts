@@ -76,10 +76,8 @@ function routesOfPath(segments: string[], routes: Route[]): Route[] {
   const found = same.some((route) => !routes.some((other) => isIn(route, other)))
     ? same
     : routes.filter((route) => matches(segmentsOf(route.path), segments));
-  // The page of a layout with an index is that index.
-  return found.filter(
-    (route) => !found.some((other) => other.path === route.path && isIn(route, other)),
-  );
+  // The page of a layout is what is in it, like its index.
+  return found.filter((route) => !found.some((other) => isIn(route, other)));
 }
 
 function matches([own, ...others]: string[], segments: string[]): boolean {

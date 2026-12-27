@@ -61,7 +61,7 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
   let isTestFile: (file: string) => boolean;
   let isSetupFile: (file: string) => boolean;
   let app: App | undefined;
-  /** The ids of the test files that name a page, and of the setup files. */
+  /** The ids of the test files that name a page. */
   const knowsItsPages = new Set<string>();
   // Only `transform()` below imports one by its path.
   const isRoute = (id: string) => !!app?.routes.some(({ files }) => files.includes(id));
@@ -92,7 +92,8 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
       async handler(id, importer, options) {
         // Vite has an `index.html` import the URLs of a module that Vitest kept, which are as they should.
         if (!importer || !isScript(fileOf(importer)) || leadsNowhere(id) || isRoute(id)) return;
-        const ends = leadsNowhere(importer) || knowsItsPages.has(importer);
+        const ends =
+          leadsNowhere(importer) || knowsItsPages.has(importer) || isSetupFile(fileOf(importer));
         // One in the app stays there.
         if (!ends && isInApp(importer)) return;
         const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
@@ -144,7 +145,7 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
       const isKnown = isTest && pages.some(({ path }) => !isSplat(path));
       // A URL in a variable is one that the test names elsewhere. If it names none, it can be any.
       if (isTest && !isKnown && opened.length) add(routes);
-      if (isKnown || isSetupFile(file)) knowsItsPages.add(id);
+      if (isKnown) knowsItsPages.add(id);
       else knowsItsPages.delete(id);
       if (isTest) {
         for (const entry of entries) {

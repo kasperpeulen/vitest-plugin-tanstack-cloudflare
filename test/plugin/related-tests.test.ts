@@ -246,20 +246,24 @@ describe("of a copy of that app", () => {
         'import { renderServer } from "vitest-plugin-tanstack-cloudflare/test";\n' +
         'import "../app/src/schema.ts";\nimport { PAGES } from "./pages.ts";\n' +
         "export const open = (url) => renderServer({ url });\n" +
-        'export const signIn = () => renderServer({ url: "/people" });\n' +
         "export const openAll = () => PAGES.map(open);\n",
-      "tests/setup.ts": 'import "./open.ts";\n',
-      "tests/named.test.ts": 'import { open } from "./open.ts";\nawait open("/extra");\n',
+      "tests/sign-in.ts":
+        'import { renderServer } from "vitest-plugin-tanstack-cloudflare/test";\n' +
+        'export const signIn = () => renderServer({ url: "/people" });\n',
+      "tests/setup.ts": 'import "./open.ts";\nexport const first = "/seen";\n',
+      "tests/named.test.ts":
+        'import { open } from "./open.ts";\nimport { signIn } from "./sign-in.ts";\n' +
+        'await signIn();\nawait open("/extra");\n',
       "tests/listed.test.ts": 'import { openAll } from "./open.ts";\nawait openAll();\n',
     });
     const names = ["extra", "seen", "index", "people", "form"];
     const found = await find(...names.map((name) => `src/routes/${name}.tsx`));
-    // The setup file opens a page for every test. It names the others, and so does the schema.
+    // Not of every test, as the setup file only names them, and so does the schema.
     expect(found).toEqual([
       ["any", "named"],
       ["any", "listed"],
       ["any", "home", "listed"],
-      ["any", "form", "home", "listed", "named", "people", "worker"],
+      ["any", "named", "people"],
       ["any", "form"],
     ]);
   });

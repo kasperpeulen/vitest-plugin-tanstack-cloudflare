@@ -60,8 +60,8 @@ test.each([
   ["/\0x/new", []],
   ["/cart", ["(shop).{-$locale}.cart"]],
   ["/nl/cart", ["(shop).{-$locale}.cart"]],
-  // Of the layout, and of the splat in it.
-  ["/files", ["files", "files.$"]],
+  // Of the splat in the layout.
+  ["/files", ["files.$"]],
   ["/files/a/b.txt", ["files.$"]],
   ["/_internal", ["[_]internal"]],
   ["/nothing", []],
@@ -69,7 +69,7 @@ test.each([
   expect(at(url)).toEqual(names);
 });
 
-test("the page of a layout with an index is that index", () => {
+test("the page of a layout is what is in it", () => {
   const admin = node("admin/route", "/admin", "/admin");
   const inAdmin = [
     admin,
