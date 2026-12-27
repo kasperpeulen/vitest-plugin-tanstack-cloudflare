@@ -113,6 +113,7 @@ test("refuses transactions of its own, and what is outside of the database", asy
   }
   for (const sql of [
     "CREATE TEMP TABLE t (a)",
+    "CREATE/**/TEMP TABLE t (a)",
     "CREATE TABLE temp.t (a)",
     'CREATE TABLE "temp"."t" (a)',
     "CREATE VIRTUAL TABLE temp.t USING fts5(a)",

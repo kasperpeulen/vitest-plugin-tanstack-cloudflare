@@ -226,6 +226,11 @@ test("says of which column every column of a result is", () => {
     "session.token",
   ]);
   expect(originsOf("SELECT upper(token) AS name, 1 AS one FROM session")).toEqual([null, null]);
+  // The value is that of `token`, and not of a table.
+  expect(
+    originsOf("SELECT j.value, session.id FROM session, json_each(json_array(token)) j"),
+  ).toEqual([null, "session.id"]);
+  expect(originsOf("SELECT title AS t FROM posts_search")).toEqual(["posts_search.title"]);
   expect(originsOf("DELETE FROM session")).toEqual([]);
   expect(run("SELECT token FROM session")[0]!.results).not.toHaveProperty("origins");
 });
@@ -234,6 +239,7 @@ test("does not say it of rows that can be of more than one SELECT", () => {
   run(
     "CREATE TABLE session (id INTEGER PRIMARY KEY, token TEXT)",
     "CREATE VIEW both AS SELECT name FROM people UNION ALL SELECT token FROM session",
+    'CREATE VIEW "ΑΣ" AS SELECT token AS t FROM session EXCEPT SELECT name FROM people',
     'CREATE VIEW "a""b" AS SELECT name FROM people UNION ALL SELECT token FROM session',
     "CREATE VIEW Outer AS SELECT name AS n FROM both",
   );
@@ -245,6 +251,8 @@ test("does not say it of rows that can be of more than one SELECT", () => {
     "SELECT * FROM (SELECT token AS t FROM session EXCEPT SELECT name FROM people)",
     "SELECT * FROM (SELECT token AS t FROM session INTERSECT SELECT name FROM people)",
     'SELECT * FROM "a""b"',
+    'SELECT * FROM "ΑΣ"x',
+    "UPDATE session SET id = id RETURNING (VALUES (token), (id)) AS name",
     "SELECT token FROM session FULL JOIN (SELECT id AS i, name AS token FROM people) USING (token)",
     "SELECT * FROM (VALUES ((SELECT name FROM people)), ((SELECT token FROM session)))",
   ]) {

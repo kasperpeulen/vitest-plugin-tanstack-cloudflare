@@ -189,28 +189,29 @@ export class Sqlite {
   }
 
   /**
-   * `null` for an expression, and for every column when rows can come from more
-   * than one `SELECT`: SQLite then has the origin of only one of them.
+   * `null` for an expression, and for a function like `json_each()`, whose values
+   * are of another column. Also for every column when rows can come from more than
+   * one `SELECT`: SQLite then has the origin of only one of them.
    */
   #originsOf(sql: string, { pointer, columnCount }: PreparedStatement): Rows["origins"] {
-    const views = this.#db.selectArrays(
-      "SELECT name, sql FROM sqlite_schema WHERE type = 'view'",
-    ) as [string, string][];
+    const schema = this.#db.selectArrays("SELECT type, name, sql FROM sqlite_schema") as string[][];
+    const tables = new Set(schema.flatMap(([type, name]) => (type === "table" ? name! : [])));
+    const views = schema.filter(([type]) => type === "view");
     // The query, the views that it names, and those that they name.
     const texts = new Set([sql]);
     for (const text of texts) {
-      for (const [name, view] of views) if (bare(text).includes(bare(name))) texts.add(view);
+      for (const [, name, view] of views) if (bare(text).includes(bare(name!))) texts.add(view!);
     }
     const isCompound = [...texts].some(
       (text) =>
         /\b(UNION|INTERSECT|EXCEPT)\b/i.test(text) ||
-        // Rows of `VALUES`, each with a query in it.
-        (/\bVALUES\b/i.test(text) && /\bSELECT\b/i.test(text)),
+        // Rows of `VALUES`, and not the ones that an `INSERT` writes.
+        (/\bVALUES\b/i.test(text) && /\bSELECT\b|\bRETURNING\b[^]*\bVALUES\b/i.test(text)),
     );
     return Array.from({ length: columnCount }, (_, i) => {
       const table = capi.sqlite3_column_table_name(pointer!, i);
       const column = capi.sqlite3_column_origin_name(pointer!, i);
-      return isCompound || !table || !column ? null : { table, column };
+      return isCompound || !tables.has(table!) || !column ? null : { table: table!, column };
     });
   }
 
@@ -315,18 +316,19 @@ function valuesOf(db: number, read: typeof capi.sqlite3_preupdate_old): WrittenV
   }
 }
 
-/** To find a name in a query, however it is quoted there. */
-const bare = (text: string) => text.replace(/["'`[\]]/g, "").toLowerCase();
+/** To find a name in a query, however it is quoted there. For SQLite only A to Z have a case. */
+const bare = (text: string) =>
+  text.replace(/["'`[\]]/g, "").replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 
 // What workerd does not let a query do: start a transaction of its own, or
 // make what is not in the database, and so would stay after `reset()`.
-const leading = /^(\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)+/;
+const comments = /--[^\n]*|\/\*[\s\S]*?(\*\/|$)/g;
 const ofTransaction = /^(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
 const outside =
   /^((AT|DE)TACH\b|CREATE\s+TEMP(ORARY)?\b|CREATE\s+(\w+\s+)+["'`[]?temp["'`\]]?\s*\.)/i;
 
 function refuse(sql: string): void {
-  const statement = sql.replace(leading, "");
+  const statement = sql.replace(comments, " ").trim();
   if (outside.test(statement)) throw new Error("not authorized: SQLITE_AUTH");
   if (!ofTransaction.test(statement)) return;
   throw new Error(
@@ -354,8 +356,7 @@ function split(sql: string): string[] {
   return statements;
 }
 
-const isComment = (sql: string) =>
-  /^[\s;]*$/.test(sql.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, ""));
+const isComment = (sql: string) => /^[\s;]*$/.test(sql.replace(comments, ""));
 
 function prepare(db: Database, sql: string) {
   try {
