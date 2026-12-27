@@ -144,14 +144,14 @@ export function pathsIn(
 
 const nameOf = (node: ESTree.Node) => (node.type === "Identifier" ? node.name : "");
 
-/** The URL of `renderServer()`, unless a spread or a computed key can be another one. */
+/** The URL of `renderServer()`, unless a spread or a computed key after it can be another one. */
 function urlOf(options: ESTree.Node | undefined): string | undefined {
   if (!options) return "/";
   if (options.type !== "ObjectExpression") return;
   let url: string | undefined = "/";
   for (const property of options.properties) {
-    if (property.type !== "Property" || property.computed) return;
-    if (nameOf(property.key) === "url") url = pathIn(property.value, false);
+    if (property.type !== "Property" || property.computed) url = undefined;
+    else if (nameOf(property.key) === "url") url = pathIn(property.value, false);
   }
   return url;
 }

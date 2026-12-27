@@ -145,6 +145,8 @@ test.each([
   ['app.handleRequest("/api/notes", { method: "POST" })', ["/api/notes"]],
   ["renderServer({ url })", [undefined]],
   ['renderServer({ url: "/notes", ...options })', [undefined]],
+  ['renderServer({ ...options, url: "/notes" })', ["/notes"]],
+  ["renderServer({ ...options })", [undefined]],
   ["renderServer(options)", [undefined]],
   // Not an origin, or not for sure.
   ["renderServer({ url: `${note}/edit` })", [undefined]],
