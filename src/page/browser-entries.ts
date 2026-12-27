@@ -1,4 +1,3 @@
-/** The environment of the app's browser code, and its two entries. */
-export const BROWSER = "react_client";
+/** The two entries of the app's browser code. */
 export const CLIENT = "/@id/virtual:tanstack-cloudflare/client";
 export const ENTRY = "/@id/virtual:tanstack-start-client-entry";

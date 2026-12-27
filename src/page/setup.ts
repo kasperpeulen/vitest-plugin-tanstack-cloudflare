@@ -53,7 +53,7 @@ await loadWorker();
 restoreBindings();
 if (isFirstFile) await answerElements();
 // A change of a file reached the dev server on a connection of Vitest's own.
-page.forgetHeardVersions();
+page.forgetHeardVersion();
 
 if (options.speedFeatures.watchDom) {
   const fakeTimers = () => vi.isFakeTimers();

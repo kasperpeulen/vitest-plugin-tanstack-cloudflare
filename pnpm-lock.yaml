@@ -169,12 +169,12 @@ importers:
       '@kasperpeulen/dom-locators':
         specifier: 0.1.0-alpha.0
         version: 0.1.0-alpha.0(vitest@5.1.2)
-      '@kasperpeulen/vitest-plugin-rsc':
-        specifier: 0.1.0-alpha.3
-        version: 0.1.0-alpha.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0))(vitest@5.1.2)
       '@sqlite.org/sqlite-wasm':
         specifier: 3.55.0-build1
         version: 3.55.0-build1
+      magic-string:
+        specifier: ^0.30.21
+        version: 0.30.21
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: ^1.13.2
@@ -798,17 +798,6 @@ packages:
     resolution: {integrity: sha512-q2+YejBt8w5WfP/OEnMMaE3f3hQszNro5N9fE8GjX+WvA2U8RpryHEbNG2uhqx7HGcR59XjxipKtCpvndFpvmw==}
     peerDependencies:
       vitest: '>=5.0.0'
-    peerDependenciesMeta:
-      vitest:
-        optional: true
-
-  '@kasperpeulen/vitest-plugin-rsc@0.1.0-alpha.3':
-    resolution: {integrity: sha512-azw+oasLzfhrJrIQ7ERUoQIubX3tuVy0M1Qh9P4zOMcW9/MGhrp6Ro4Qgy2ScXS8kJnu+QlW0bzSPQkxI3jJRw==}
-    peerDependencies:
-      react: '*'
-      react-dom: '*'
-      vite: '>=8.0.0'
-      vitest: '*'
     peerDependenciesMeta:
       vitest:
         optional: true
@@ -1513,17 +1502,6 @@ packages:
       oxc-transform-react:
         optional: true
 
-  '@vitejs/plugin-rsc@0.5.36':
-    resolution: {integrity: sha512-xi/x4vBzv14+QiGid6h0iTrs30j596BZcNGwspfiEfuIpGet6Arwjvj6rwoVAlOK42APVSqj1YH6/oP5T/P+qQ==}
-    peerDependencies:
-      react: '*'
-      react-dom: '*'
-      react-server-dom-webpack: '*'
-      vite: '*'
-    peerDependenciesMeta:
-      react-server-dom-webpack:
-        optional: true
-
   '@vitest/browser-playwright@5.1.2':
     resolution: {integrity: sha512-fwkxsv+FGONg0liOTRJ0zEvxf0phquLCshOM3Ufg3o/zAvb/5bN3GPT0Y/pcx6V3+skbDF7FZu++yaOChFQIjA==}
     peerDependencies:
@@ -1846,9 +1824,6 @@ packages:
   es-module-lexer@2.3.2:
     resolution: {integrity: sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==}
 
-  es-module-lexer@3.0.6:
-    resolution: {integrity: sha512-dxejjGGOnn4W1HOwgTTXHJS6aFcjtxe78wgC5RqzukY/OtlU7xkXmWN0EwNfYvMO1obVaWVrghLsyqm8ego/qw==}
-
   esbuild@0.28.2:
     resolution: {integrity: sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==}
     engines: {node: '>=18'}
@@ -1913,9 +1888,6 @@ packages:
   jiti@2.7.0:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
-
-  js-tokens@10.0.3:
-    resolution: {integrity: sha512-hnxC4JqFGFv1VxK/R5b7j+0IrrwQlaGkMk/QDe6Ft3J58/5EPrsIMuvjwoxGwtemG98IKH0XtgE1nBOxfImggA==}
 
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
@@ -2219,9 +2191,6 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
-  strip-literal@4.0.0:
-    resolution: {integrity: sha512-PaqAvfUZKBwc/SLmNZtHmzK+v19Z4O4eS3cKPeGvbIv/U3pnyEq4Tuw3/4v/FwfM8VQaEawsyCcOQ0P+kpwWWw==}
-
   supports-color@10.2.2:
     resolution: {integrity: sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g==}
     engines: {node: '>=18'}
@@ -2289,9 +2258,6 @@ packages:
 
   tslib@2.9.1:
     resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
-
-  turbo-stream@3.2.1:
-    resolution: {integrity: sha512-BaX0eWz3IrypOVDFqPv3VGD6uZZW8y3oFAOJqZQ+oopmOyQ8/xNm7IMwAJFvxax2DBa8zSk+/AeqA6D6b1PXGg==}
 
   typescript@7.1.2:
     resolution: {integrity: sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==}
@@ -2926,20 +2892,6 @@ snapshots:
     optionalDependencies:
       vitest: 5.1.2(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0))
 
-  '@kasperpeulen/vitest-plugin-rsc@0.1.0-alpha.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0))(vitest@5.1.2)':
-    dependencies:
-      '@jridgewell/gen-mapping': 0.3.13
-      '@vitejs/plugin-rsc': 0.5.36(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0))
-      convert-source-map: 2.0.0
-      magic-string: 0.30.21
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-      vite: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)
-    optionalDependencies:
-      vitest: 5.1.2(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0))
-    transitivePeerDependencies:
-      - react-server-dom-webpack
-
   '@oozcitak/dom@3.0.1':
     dependencies:
       '@oozcitak/infra': 3.0.1
@@ -3465,21 +3417,6 @@ snapshots:
       '@rolldown/pluginutils': 1.1.2
       vite: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)
 
-  '@vitejs/plugin-rsc@0.5.36(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0))':
-    dependencies:
-      '@rolldown/pluginutils': 1.1.2
-      es-module-lexer: 3.0.6
-      estree-walker: 3.0.3
-      magic-string: 1.5.3
-      obug: 3.0.0
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-      srvx: 1.0.11
-      strip-literal: 4.0.0
-      turbo-stream: 3.2.1
-      vite: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)
-      vitefu: 1.1.4(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0))
-
   '@vitest/browser-playwright@5.1.2(playwright@1.66.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0))(vitest@5.1.2)':
     dependencies:
       '@vitest/browser': 5.1.2(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0))(vitest@5.1.2)
@@ -3646,8 +3583,6 @@ snapshots:
 
   es-module-lexer@2.3.2: {}
 
-  es-module-lexer@3.0.6: {}
-
   esbuild@0.28.2:
     optionalDependencies:
       '@esbuild/aix-ppc64': 0.28.2
@@ -3713,8 +3648,6 @@ snapshots:
   isbot@5.2.6: {}
 
   jiti@2.7.0: {}
-
-  js-tokens@10.0.3: {}
 
   js-tokens@4.0.0: {}
 
@@ -3993,10 +3926,6 @@ snapshots:
 
   std-env@4.3.0: {}
 
-  strip-literal@4.0.0:
-    dependencies:
-      js-tokens: 10.0.3
-
   supports-color@10.2.2: {}
 
   tinybench@6.2.6: {}
@@ -4043,8 +3972,6 @@ snapshots:
 
   tslib@2.9.1:
     optional: true
-
-  turbo-stream@3.2.1: {}
 
   typescript@7.1.2:
     optionalDependencies:

@@ -1,17 +1,17 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { toRunnerModule } from "@kasperpeulen/vitest-plugin-rsc/internal/static-build";
 import { parseAst, type Plugin, type ResolvedConfig, type Rolldown, Visitor } from "vite";
 import { CLIENT, ENTRY } from "../page/browser-entries.ts";
 import { APP, type Environments } from "./environments.ts";
+import { toRunnerModule } from "./runner-module.ts";
 
 // `vite build` of a page that runs the app, like a story: files, and no server.
 //
 // The app's browser code is built first, in memory: TanStack Start's compiler
 // then knows every server function by the time the server's code asks for them.
 // Each chunk becomes what a dev server gives a module runner, and all of them
-// one file, which the runner of the core reads (`virtual:vitest-plugin-rsc/layers`).
+// one file, which the runner of the page reads: see src/page/built-modules.ts.
 // The build of the page, the host, has the server's code, and writes that file
 // and the assets with its own: so whoever empties the directory before it, like
 // Turbobook, does not lose them.
@@ -33,11 +33,10 @@ type AppBuild = {
 const serviceWorker = "tanstack-cloudflare-service-worker.js";
 const serviceWorkerFile = new URL("../page/service-worker.js", import.meta.url);
 
-const LAYERS = "virtual:vitest-plugin-rsc/layers";
+const APP_BUILD = "virtual:tanstack-cloudflare/app-build";
 const WORKER = "virtual:tanstack-cloudflare/main";
 /** Vite's own, which a page that does not run the app can have too. */
 const PRELOAD_HELPER = "\0vite/preload-helper.js";
-const HOST_MODULES = "virtual:vitest-plugin-rsc/host-modules";
 
 /** The name of the chunk with the app's Worker. */
 const workerChunk = "worker";
@@ -146,18 +145,16 @@ export function staticBuild(environments: Environments): StaticBuild {
       },
     },
     resolveId: {
-      filter: { id: /^virtual:vitest-plugin-rsc\// },
-      handler: (id) => (id === LAYERS || id === HOST_MODULES ? `\0${id}` : undefined),
+      filter: { id: new RegExp(`^${APP_BUILD}$`) },
+      handler: (id) => `\0${id}`,
     },
     load: {
-      filter: { id: /virtual:vitest-plugin-rsc\// },
-      handler(id) {
-        if (id === `\0${HOST_MODULES}`) return "export default undefined;";
-        if (id !== `\0${LAYERS}`) return;
+      filter: { id: new RegExp(`^\0${APP_BUILD}$`) },
+      handler() {
         if (this.environment.mode !== "build") return "export default undefined;";
         const { entries, modules } = built();
         return `const base = new URL(${JSON.stringify(config.base)}, location.href).href;
-export default { ${APP}: { base, ...${JSON.stringify({ entries, modules })} } };`;
+export default { base, ...${JSON.stringify({ entries, modules })} };`;
       },
     },
     buildEnd() {

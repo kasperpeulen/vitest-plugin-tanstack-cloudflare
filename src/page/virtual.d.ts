@@ -16,10 +16,15 @@ declare module "virtual:tanstack-cloudflare/files" {
   export const build: { assets: string; styles: string[]; serviceWorker: string } | undefined;
 }
 
-/** The page's side of its WebSocket to the dev server, of the core. */
-declare module "virtual:vitest-plugin-rsc/page-host" {
-  const host: import("@kasperpeulen/vitest-plugin-rsc/internal/page-host").PageHost;
-  export default host;
+declare module "virtual:tanstack-cloudflare/app-build" {
+  /** The app's browser code in a static build. With a dev server, `undefined`. */
+  const app: import("./built-modules.ts").AppBuild | undefined;
+  export default app;
+}
+
+/** The page's own instance of Vite's client. */
+declare module "virtual:tanstack-cloudflare/vite-client" {
+  export const removeStyle: ((id: string) => void) | undefined;
 }
 
 declare module "virtual:tanstack-cloudflare/main" {

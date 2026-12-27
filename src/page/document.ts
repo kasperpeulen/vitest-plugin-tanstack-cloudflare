@@ -63,8 +63,8 @@ const staysDuringPage = (node: Node) =>
   (node instanceof HTMLLinkElement && /^(module)?preload$/.test(node.rel));
 
 function removeNode(node: ChildNode): void {
-  const { __vitest_plugin_rsc_vite_client__: client } = globalThis as {
-    __vitest_plugin_rsc_vite_client__?: ViteClient;
+  const { __tanstack_cloudflare_vite_client__: client } = globalThis as {
+    __tanstack_cloudflare_vite_client__?: ViteClient;
   };
   if (isViteStyle(node)) client?.removeStyle((node as HTMLElement).dataset.viteDevId!);
   node.remove();

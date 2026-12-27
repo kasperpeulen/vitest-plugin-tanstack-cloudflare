@@ -60,8 +60,8 @@
   },
   "dependencies": {
     "@kasperpeulen/dom-locators": "0.1.0-alpha.0",
-    "@kasperpeulen/vitest-plugin-rsc": "0.1.0-alpha.3",
-    "@sqlite.org/sqlite-wasm": "3.55.0-build1"
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "magic-string": "^0.30.21"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",

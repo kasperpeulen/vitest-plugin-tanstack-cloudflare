@@ -1,8 +1,5 @@
 /// <reference path="./virtual.d.ts" />
-import {
-  enterAmbientScope,
-  resetAsyncLocalStorage,
-} from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage";
+import { enterAmbientScope, resetAsyncLocalStorage } from "./async-local-storage.ts";
 import {
   env,
   runRequest,

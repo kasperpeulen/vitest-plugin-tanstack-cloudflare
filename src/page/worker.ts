@@ -1,4 +1,4 @@
-import { asyncFunctionHooks } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage";
+import { asyncFunctionHooks } from "./async-local-storage.ts";
 import { registry } from "./registry.ts";
 
 // The first import of a Web Worker of the app, whose modules the dev server

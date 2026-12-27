@@ -3,6 +3,7 @@
     "src",
     "test/vitest.config.ts",
     "test/behavior",
+    "test/plugin",
     "test/static",
     "test/runs",
     "*.config.ts"

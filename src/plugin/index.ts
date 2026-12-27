@@ -48,11 +48,7 @@ const source = import.meta.url.endsWith(".ts");
 const extension = source ? "ts" : "js";
 const local = (file: string) => fileURLToPath(new URL(`../${file}.${extension}`, import.meta.url));
 
-// By its path, as the app does not depend on the core itself. Node.js resolves
-// the one for Node.js, and this is the one for a page, next to it.
-const asyncHooks = fileURLToPath(
-  new URL("./async-hooks.js", import.meta.resolve("@kasperpeulen/vitest-plugin-rsc/async-hooks")),
-);
+const asyncHooks = local("page/async-hooks");
 
 const OPTIONS = "virtual:tanstack-cloudflare/options";
 const FILES = "virtual:tanstack-cloudflare/files";
@@ -72,7 +68,6 @@ const startPackages = [
   "@tanstack/start-client-core",
   "@tanstack/start-server-core",
   "@tanstack/start-storage-context",
-  "@kasperpeulen/vitest-plugin-rsc",
   "node:async_hooks",
   "async_hooks",
   "node:stream",
@@ -188,6 +183,10 @@ function page(options: Options, environments: Environments, build: StaticBuild):
               exclude: [
                 ...startPackages,
                 "@sqlite.org/sqlite-wasm",
+                // Of the page itself, where Vite does not look for them: it would find them as the
+                // first page loads, bundle again, and reload that page.
+                "@kasperpeulen/dom-locators",
+                "vite/module-runner",
                 "vitest-plugin-tanstack-cloudflare",
               ],
             },
