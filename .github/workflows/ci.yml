@@ -79,8 +79,7 @@ jobs:
       - run: git lfs pull && git lfs prune --verify-remote
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with: { cache: true, require-lockfile: true }
-      # Rendering waits more than it computes, so a tab per core and not half.
-      - run: pnpm --filter notes test:screenshots --maxWorkers=100%
+      - run: pnpm --filter notes test:screenshots
         env:
           TANSTACK_CLOUDFLARE_MODE: fast # The job above has all of fidelity mode.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
