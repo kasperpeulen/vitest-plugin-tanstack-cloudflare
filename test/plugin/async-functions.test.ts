@@ -88,10 +88,12 @@ describe("the compile step", () => {
 
   test("puts a call around what Promise.all() and the like wait for", () => {
     expect(compile(`const f = (a) => Promise.all(a.map(g));`)).toBe(
-      `const f = (a) => Promise.all( __hooks__.a((a.map(g))));`,
+      `const f = (a) => Promise.all( __hooks__.a(Promise,(a.map(g))));`,
     );
     for (const name of ["allSettled", "any", "race"]) {
-      expect(compile(`Promise.${name}([a]);`)).toBe(`Promise.${name}( __hooks__.a(([a])));`);
+      expect(compile(`Promise.${name}([a]);`)).toBe(
+        `Promise.${name}( __hooks__.a(Promise,([a])));`,
+      );
     }
     for (const code of [
       `Promise.all();`,
@@ -728,7 +730,23 @@ const lazyScenarios: Record<string, string> = {
       for (const failing of [find, () => Promise.all([value]), async () => { await value; }]) {
         try { await failing(); } catch (error) { log(error.message, als.getStore()); }
       }
+      log(JSON.stringify((await Promise.allSettled([value, 1])).map((it) => it.status)));
+      log(await Promise.any([value, 1]));
+      const caught = async () => { try { return value; } catch { return "caught"; } };
+      await caught().catch((error) => log(error.message));
     }
+  }`,
+  "a then that is read in the store": `async () => {
+    const value = { get then() { log("read", als.getStore()); return (resolve) => resolve(1); } };
+    await value;
+    await sleep(1);
+    await value;
+    await Promise.all([value]);
+    return value;
+  }`,
+  "a Promise of the module itself": `async () => {
+    const own = async (Promise) => Promise.all([query("a"), 1]);
+    return own({ all: (values) => values.length });
   }`,
 };
 

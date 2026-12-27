@@ -52,7 +52,7 @@ test("keeps the source map of the module", async () => {
   const map = { version: 3, sources: ["note page.tsx"], names: [], mappings: ";;AAAA" };
   const base64 = Buffer.from(JSON.stringify(map)).toString("base64");
   await post(
-    `const answer = 42;\n//# sourceMappingSource=vite-generated\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${base64}\n`,
+    `const answer = "//# sourceMappingURL=data:application/json;base64,e30=";\n//# sourceMappingSource=vite-generated\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${base64}\n`,
   );
   expect((load(`${file}?${coverageQuery}=1`) as Loaded).map).toEqual(map);
 });

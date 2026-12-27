@@ -68,10 +68,10 @@ async function textOf(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString();
 }
 
-/** The one that Vite puts at the end of a module for a module runner. */
+/** The one that Vite puts at the end of a module for a module runner: the last, as code can have one in a string. */
 function sourceMapOf(code: string): Rolldown.SourceMapInput | undefined {
-  const [, base64] =
-    /\/\/# sourceMappingURL=data:application\/json;[^,]*base64,([\w+/=]+)/.exec(code) ?? [];
+  const comments = /^\/\/# sourceMappingURL=data:application\/json;[^,\n]*base64,([\w+/=]+)$/gm;
+  const base64 = [...code.matchAll(comments)].at(-1)?.[1];
   const map =
     base64 && (JSON.parse(Buffer.from(base64, "base64").toString()) as { mappings: string });
   return map && map.mappings ? (map as Rolldown.SourceMapInput) : undefined;

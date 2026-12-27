@@ -26,7 +26,7 @@ export async function withCoverage(answer: InvokeResult & ModuleAnswer): Promise
 
 function withSourceUrl(code: string, url: string): string {
   const comment = `//# sourceURL=${url}`;
-  const existing = /\/\/# sourceURL=[^\n\r]*/;
+  const existing = /^\/\/# sourceURL=.*$/m;
   return existing.test(code) ? code.replace(existing, () => comment) : `${code}\n${comment}`;
 }
 

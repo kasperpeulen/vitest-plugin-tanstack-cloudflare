@@ -60,7 +60,7 @@ export const Route = createFileRoute("/api/$")({
             const both = () => Promise.all([db.select().from(people), db.$count(people)]);
             return storage.run("request", async () => {
               const seen = [];
-              for (const part of [find, both, async () => await find()]) {
+              for (const part of [find, both, async () => await db.select().from(people)]) {
                 await storage.run("part", part);
                 await db.select().from(people);
                 seen.push(asked.splice(0).join());

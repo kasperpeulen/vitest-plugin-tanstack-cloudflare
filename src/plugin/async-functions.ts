@@ -151,18 +151,18 @@ export function transformAsyncFunctions(
       fn!.insertions.push({ at: position, text, closes: true, order: at });
 
     // Not of `fn`: also in a function that stays as it is otherwise.
-    const keepStores = (value: Node, hook: "l" | "a") => {
+    const keepStores = (value: Node, hook: "l(" | "a(Promise,") => {
       // Within what the function itself puts at the same place.
       const inner = order++;
       insertions.push(
-        { at: value.start, text: ` ${hooks}.${hook}((`, closes: false, order: inner },
+        { at: value.start, text: ` ${hooks}.${hook}(`, closes: false, order: inner },
         { at: value.end, text: "))", closes: true, order: inner },
       );
     };
 
     if (node.type === "CallExpression" && isCombinator(node.callee as Node)) {
       const [values] = node.arguments as Node[];
-      if (values && values.type !== "SpreadElement") keepStores(values, "a");
+      if (values && values.type !== "SpreadElement") keepStores(values, "a(Promise,");
     }
 
     if (isFunction(node)) {
@@ -173,7 +173,7 @@ export function transformAsyncFunctions(
           ? { awaits: false, compiles: true, vars: new Set(), insertions: [] }
           : undefined;
       if (own && node.body.type !== "BlockStatement" && !neverLazy.test(node.body.type)) {
-        keepStores(node.body, "l");
+        keepStores(node.body, "l(");
       }
       visit(node.body, own);
       if (!own?.awaits || !own.compiles) return;
@@ -222,7 +222,7 @@ export function transformAsyncFunctions(
         }
         case "ReturnStatement": {
           const argument = node.argument as Node | null;
-          if (argument && !neverLazy.test(argument.type)) keepStores(argument, "l");
+          if (argument && !neverLazy.test(argument.type)) keepStores(argument, "l(");
           break;
         }
         case "TryStatement": {

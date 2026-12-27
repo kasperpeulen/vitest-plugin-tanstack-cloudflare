@@ -257,8 +257,10 @@ const asyncFunctionHooks = {
   e: (): AsyncCall => ({ stores: currentStores(), frame: undefined, generation: resetGeneration }),
   /** Right before an `await`, with what is awaited. */
   s<T>(call: AsyncCall, value: T): T {
+    // First, as an `await` reads the `then` of it while the function still runs.
+    const asked = askedIn(call, value);
     leaveAsyncCall(call);
-    return askedIn(call, value);
+    return asked;
   },
   /** Right after an `await`, with its value. */
   r<T>(call: AsyncCall, value: T): T {
@@ -273,8 +275,9 @@ const asyncFunctionHooks = {
   x: leaveAsyncCall,
   /** What an async function returns. */
   l: <T>(value: T): T => askedIn(asyncFunctionHooks.e(), value),
-  /** What `Promise.all()` and the like wait for. */
-  a: <T>(values: T): T =>
+  /** What `Promise.all()` and the like wait for, unless the module has another `Promise`. */
+  a: <T>(promise: unknown, values: T): T =>
+    promise === Promise &&
     typeof (values as Partial<Iterable<unknown>> | undefined)?.[Symbol.iterator] === "function"
       ? (eachAskedIn(asyncFunctionHooks.e(), values as Iterable<unknown>) as T)
       : values,
@@ -288,7 +291,18 @@ const asyncFunctionHooks = {
  * stores there. Here `then()` puts them back, for as long as it runs itself.
  */
 function askedIn<T>(call: AsyncCall, value: T): T {
-  const then = lazyThen(value);
+  let then: ReturnType<typeof lazyThen>;
+  try {
+    then = lazyThen(value);
+  } catch (error) {
+    // For the promise that reads it: that rejects, where a throw would be of the code here.
+    return {
+      // oxlint-disable-next-line unicorn/no-thenable
+      get then() {
+        throw error;
+      },
+    } as T;
+  }
   if (!then) return value;
   // Not the call itself, which goes on in a frame of its own.
   const own: AsyncCall = { ...call, frame: undefined };
@@ -305,7 +319,7 @@ function askedIn<T>(call: AsyncCall, value: T): T {
   } as T;
 }
 
-// One at a time, as `Promise.all()` takes them: a value that throws rejects its promise.
+// One at a time, as `Promise.all()` takes them: an iterator that throws rejects its promise.
 function* eachAskedIn(call: AsyncCall, values: Iterable<unknown>) {
   for (const value of values) yield askedIn(call, value);
 }

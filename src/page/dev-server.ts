@@ -18,6 +18,7 @@ type News = {
   missed(): void;
 };
 type Pending = {
+  socket: WebSocket;
   resolve: (result: unknown) => void;
   reject: (error: unknown) => void;
   timeout: ReturnType<typeof setTimeout> | undefined;
@@ -73,6 +74,7 @@ export async function request(event: string, data: object, expires = true): Prom
   return new Promise((resolve, reject) => {
     const sent = now();
     const own: Pending = {
+      socket,
       resolve,
       reject,
       timeout: expires ? setTimeout(expire, silence) : undefined,
@@ -119,11 +121,12 @@ async function open(): Promise<WebSocket> {
     const closed = new Error(
       "vitest-plugin-tanstack-cloudflare: the connection to the dev server closed.",
     );
-    for (const { timeout, reject } of pending.values()) {
-      clearTimeout(timeout);
-      reject(closed);
+    for (const [id, asked] of pending) {
+      if (asked.socket !== socket) continue;
+      clearTimeout(asked.timeout);
+      pending.delete(id);
+      asked.reject(closed);
     }
-    pending.clear();
   });
   await new Promise<void>((resolve, reject) => {
     const fail = () =>
