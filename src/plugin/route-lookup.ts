@@ -47,7 +47,14 @@ const segmentsOf = (path: string) => path.toLowerCase().split("/").filter(Boolea
 
 /** What an expression of a template literal is in a path. */
 const PLACEHOLDER = "\0";
-const parameter = /\{?-?\$|\0/;
+const parameter = /\{?-?\$/;
+
+/** Whether a part of a path can be `own`, a part of a route. One like `${role}s` can only be what ends in an `s`. */
+function canBe(segment: string, own: string): boolean {
+  if (segment === own || parameter.test(own) || parameter.test(segment)) return true;
+  const [start, ...others] = segment.split(PLACEHOLDER).map((text) => RegExp.escape(text));
+  return others.length > 0 && new RegExp(`^${[start, ...others].join(".*")}$`).test(own);
+}
 
 /**
  * The routes that `path` can be: of a URL, of a template literal, or as `to` has it. A URL has
@@ -57,19 +64,20 @@ export function routesAt(path: string, routes: Route[], basepath = ""): Route[] 
   const segments = segmentsOf(path.replace(/[?#].*$/, ""));
   const base = segmentsOf(basepath);
   const found = routesOfPath(segments, routes);
-  const isBase = (segment: string, i: number) =>
-    segment === segments[i] || segments[i]?.includes(PLACEHOLDER);
-  if (!base.length || !base.every(isBase)) return found;
+  const isBase = base.every((own, i) => canBe(segments[i] ?? "", own));
+  if (!base.length || !isBase) return found;
   return [...new Set([...found, ...routesOfPath(segments.slice(base.length), routes)])];
 }
 
 function routesOfPath(segments: string[], routes: Route[]): Route[] {
   const same = routes.filter((route) => route.path === segments.join("/"));
+  const isIn = ({ files }: Route, { layouts }: Route) => files.some((it) => layouts.includes(it));
   // Only a layout: then a splat or an optional parameter in it can be of this path too.
-  const isLayout = ({ files }: Route) =>
-    routes.some(({ layouts }) => files.some((file) => layouts.includes(file)));
-  if (same.some((route) => !isLayout(route))) return same;
-  return routes.filter((route) => matches(segmentsOf(route.path), segments));
+  const found = same.some((route) => !routes.some((other) => isIn(route, other)))
+    ? same
+    : routes.filter((route) => matches(segmentsOf(route.path), segments));
+  // The page of a layout is what is in it, like its index.
+  return found.filter((route) => !found.some((other) => isIn(route, other)));
 }
 
 function matches([own, ...others]: string[], segments: string[]): boolean {
@@ -78,18 +86,11 @@ function matches([own, ...others]: string[], segments: string[]): boolean {
   if (own.startsWith("{-$") && matches(others, segments)) return true;
   const [segment, ...rest] = segments;
   if (segment === undefined) return false;
-  return (
-    (own === segment || parameter.test(own) || parameter.test(segment)) && matches(others, rest)
-  );
+  return canBe(segment, own) && matches(others, rest);
 }
 
-const isSplat = (segment: string) => /^\{?\$\}?$/.test(segment);
-
-/** The pages that a URL opens. One that is not read, or that only the splat of the root takes, can be any. */
-export function pagesAt(url: string | undefined, routes: Route[], basepath?: string): Route[] {
-  const found = url ? routesAt(url, routes, basepath) : [];
-  return found.some(({ path }) => !isSplat(path)) ? found : routes;
-}
+/** Of a route: the splat of the root takes any path, also one that a rewrite makes another route of. */
+export const isSplat = (path: string): boolean => /^\{?\$\}?$/.test(path);
 
 /** The functions of this package that open a URL. */
 const opens = /^(renderServer|handleRequest)$/;
@@ -115,8 +116,8 @@ export function pathsIn(
   const read = new Set<number>();
   const add = (node: ESTree.Node) => {
     const path = pathIn(node);
-    // In the app that one is mostly something else, as in `split("/")`.
-    if (path && (path !== "/" || ofTests)) named.push(path);
+    // In the app these are mostly something else, as in `split("/")` or `${bucket}/${id}/${name}`.
+    if (path && (ofTests || !/^[/\0]+$/.test(path))) named.push(path);
   };
   new Visitor({
     Literal: add,
@@ -131,8 +132,7 @@ export function pathsIn(
       const name = callee.type === "MemberExpression" ? callee.property : callee;
       if (!ofTests || !opens.test(nameOf(name))) return;
       read.add(name.start);
-      const url = pathIn(nameOf(name) === "renderServer" ? urlOf(argument) : argument, false);
-      opened.push(url);
+      opened.push(nameOf(name) === "renderServer" ? urlOf(argument) : pathIn(argument, false));
     },
     // Passed on, or with another name: whoever calls it can open any URL.
     Identifier(node) {
@@ -144,13 +144,14 @@ export function pathsIn(
 
 const nameOf = (node: ESTree.Node) => (node.type === "Identifier" ? node.name : "");
 
-/** The `url` of an object literal, unless a spread or a computed key can be another one. */
-function urlOf(options: ESTree.Node | undefined): ESTree.Node | undefined {
-  if (options?.type !== "ObjectExpression") return;
-  let url: ESTree.Node | undefined;
+/** The URL of `renderServer()`, unless a spread or a computed key after it can be another one. */
+function urlOf(options: ESTree.Node | undefined): string | undefined {
+  if (!options) return "/";
+  if (options.type !== "ObjectExpression") return;
+  let url: string | undefined = "/";
   for (const property of options.properties) {
-    if (property.type !== "Property" || property.computed) return;
-    if (nameOf(property.key) === "url") url = property.value;
+    if (property.type !== "Property" || property.computed) url = undefined;
+    else if (nameOf(property.key) === "url") url = pathIn(property.value, false);
   }
   return url;
 }

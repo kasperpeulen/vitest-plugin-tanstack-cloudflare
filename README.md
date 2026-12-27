@@ -130,17 +130,21 @@ Set it with `mode`, or with the environment variable `TANSTACK_CLOUDFLARE_MODE`,
 - **the pages that those lead to**, in one step: with `<Link to="/notes/$id">`, `redirect({ to: "/sign-in" })`, `fetch("/api/notes")` or an `href`, in the code of the page or in what it imports, like a server function.
 - **what those pages are in**: their layouts, the router and the Worker.
 
-So does everything that these import. A change of a migration, of `public/`, or of a stylesheet, a font or an image in `src/` runs every test.
+And everything that these import. A change of a migration, of `public/`, or of a stylesheet, a font or an image in `src/` runs every test.
 
-A URL that is not in the call itself, like `renderServer({ url })`, can be any page, and a change of any route runs that test. So write the URL where you open the page.
+So does everything a test file imports. But of the pages that a helper names, only the ones it opens itself count, as in `renderServer({ url: "/sign-in" })`. A URL that it gets, as in `open("/notes")`, is one that the test names.
+
+A test file that names no page has all pages that its helpers name, without those that they lead to. Keep such a helper outside of `src/`: what a test imports from there is the app, and names no page for it. So give a test that visits a list of pages a list of its own: ten test files that share one list all run for a change of any page in it. And if such a test file has a `renderServer({ url })` itself, that can be any page.
 
 In [`examples/notes`](examples/notes), a change of the profile page runs 7 of the 22 test files, and one of the page that edits a note 8. A change of the list of notes, which almost every page links to, runs all.
 
 **It can miss a test, so have CI run all of them.** It does not see:
 
 - a page that a test only gets to in two steps or more, or through a link in a layout, like a menu. Of the 69 times that a test file of `examples/notes` gets to a page, it misses 6. Name the page in the test, as in `expect(location.pathname).toBe("/profile")`, and it counts;
-- a path that is not whole in the code of the app: a `to` like `./edit`, or one that the code puts together. And `/` only counts there as a `to`, `href` or `url`, as it is mostly something else;
-- a `basepath` that is not in `start.router` of the plugin's options, or another rewrite of the URL, if a route takes the URL as it is;
+- a path that is not whole in the code of the app: a `to` like `./edit`, one that the code puts together, or one without any text, like `` `/${slug}` ``. And `/` only counts there as a `to`, `href` or `url`, as it is mostly something else;
+- a page that only a helper names, if the test file names another one: `openNote(1)`, with an ``open(`/notes/${id}`)`` in the helper. With a `renderServer()` there it counts;
+- a URL that a test file has from elsewhere or puts together, if it names another page or opens it with a helper;
+- a `basepath` that is not in `start.router` of the plugin's options, or another rewrite of the URL, if the test file names another page or opens it with a helper, or a route takes the URL as it is;
 - a route that no test opens, names, or gets to in one step. `--changed` then says "No affected test files found", and watch mode runs every test;
 - a stylesheet, a font or an image outside of `src/` and `public/` that only a stylesheet has;
 - a new version of a package in the lockfile, or a file that is gone when no other file changed with it.

@@ -97,7 +97,7 @@ describe("of the app of these tests", () => {
   vi.stubEnv("RUN", "watch");
   const { all, related } = lookup(directory("../app"), runs);
 
-  // `any` opens a URL in a variable, which can be of any route.
+  // `any` names no path, and opens a URL in a variable: that can be of any route.
   test.each([
     ["a route", "src/routes/people.tsx", ["any", "people"]],
     ["a route that no test opens", "src/routes/seen.tsx", ["any"]],
@@ -168,6 +168,22 @@ describe("of a copy of that app", () => {
     ]);
   });
 
+  test("what a page leads to is found again with what Vitest kept", async () => {
+    // Also of a test file in the directory of the app.
+    vi.stubEnv("TESTS", app);
+    write({
+      "app/setup.ts": "",
+      "app/src/form.test.ts": opens("/form"),
+      "app/src/people.test.ts": opens("/people"),
+    });
+    for (const _ of ["cold", "warm"]) {
+      expect(await find("src/routes/styled.tsx", "src/routes/people.tsx")).toEqual([
+        ["form"],
+        ["people"],
+      ]);
+    }
+  });
+
   test("the routes that TanStack makes of other files are found", async () => {
     write({
       ...route("files"),
@@ -200,6 +216,82 @@ describe("of a copy of that app", () => {
     expect(await find("src/routes/people.tsx", "src/root.css")).toEqual([
       ["any", "people"],
       ["any", "form", "home", "people", "worker"],
+    ]);
+  });
+
+  test("what is not a script stays what it is, wherever it is imported", async () => {
+    write({
+      "app/src/words.json": '{ "title": "People" }',
+      "app/src/routes/__root.tsx":
+        'import "../words.json";\nimport.meta.glob("../*.json");\n' +
+        readFileSync(path.join(app, "src/routes/__root.tsx"), "utf8"),
+    });
+    const [none, people, all] = await find(
+      "component.html",
+      "src/routes/people.tsx",
+      "src/words.json",
+    );
+    // One that Vite cannot read would be of every test, whatever the change.
+    expect(none).toEqual([]);
+    expect(people).toEqual(["any", "people"]);
+    expect(all).toHaveLength(5);
+  });
+
+  test("a helper opens the page that a test names, and only a test that names none has all of its paths", async () => {
+    write({
+      ...route("extra"),
+      "app/src/schema.ts": 'export const kinds = { form: "/form" };\n',
+      "tests/pages.ts": 'export const PAGES = ["/", "/seen", "/worker", `/${kind}s/${id}`];\n',
+      "tests/open.ts":
+        'import { renderServer } from "vitest-plugin-tanstack-cloudflare/test";\n' +
+        'import "../app/src/schema.ts";\nimport { PAGES } from "./pages.ts";\n' +
+        "export const open = (url) => renderServer({ url });\n" +
+        "export const openAll = () => PAGES.map(open);\n",
+      "tests/sign-in.ts":
+        'import { renderServer } from "vitest-plugin-tanstack-cloudflare/test";\n' +
+        'export const signIn = () => renderServer({ url: "/people" });\n',
+      "tests/setup.ts": 'import "./open.ts";\nexport const first = "/seen";\n',
+      "tests/named.test.ts":
+        'import { open } from "./open.ts";\nimport { signIn } from "./sign-in.ts";\n' +
+        'await signIn();\nawait open("/extra");\n',
+      "tests/listed.test.ts": 'import { openAll } from "./open.ts";\nawait openAll();\n',
+    });
+    const names = ["extra", "seen", "index", "people", "form"];
+    const found = await find(...names.map((name) => `src/routes/${name}.tsx`));
+    // Not of every test, as the setup file only names them, and so does the schema.
+    expect(found).toEqual([
+      ["any", "named"],
+      ["any", "listed"],
+      ["any", "home", "listed"],
+      ["any", "named", "people"],
+      ["any", "form"],
+    ]);
+  });
+
+  test("what the Worker or a test imports of the app is no page", async () => {
+    vi.stubEnv("TESTS", app);
+    write({
+      "app/setup.ts": "",
+      "app/src/schema.ts": 'export const kinds = { form: "/form" };\n',
+      "app/src/schema.test.ts": 'import "./schema.ts";\n',
+      "app/src/server.ts":
+        readFileSync(path.join(app, "src/server.ts"), "utf8") + 'export const first = "/seen";\n',
+    });
+    expect(
+      await find("src/routes/form.tsx", "src/routes/seen.tsx", "src/schema.ts", "src/server.ts"),
+    ).toEqual([[], [], ["schema"], ["schema"]]);
+  });
+
+  test("a test that names a page leads to it, also with others in a variable", async () => {
+    const code = 'for (const url of ["/people", "/seen"]) await renderServer({ url });\n';
+    const library = 'import { renderServer } from "vitest-plugin-tanstack-cloudflare/test";\n';
+    write({ "tests/some.test.ts": library + code });
+    expect(
+      await find("src/routes/people.tsx", "src/routes/seen.tsx", "src/routes/form.tsx"),
+    ).toEqual([
+      ["any", "people", "some"],
+      ["any", "some"],
+      ["any", "form"],
     ]);
   });
 
