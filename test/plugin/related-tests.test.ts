@@ -268,6 +268,20 @@ describe("of a copy of that app", () => {
     ]);
   });
 
+  test("what the Worker or a test imports of the app is no page", async () => {
+    vi.stubEnv("TESTS", app);
+    write({
+      "app/setup.ts": "",
+      "app/src/schema.ts": 'export const kinds = { form: "/form" };\n',
+      "app/src/schema.test.ts": 'import "./schema.ts";\n',
+      "app/src/server.ts":
+        readFileSync(path.join(app, "src/server.ts"), "utf8") + 'export const first = "/seen";\n',
+    });
+    expect(
+      await find("src/routes/form.tsx", "src/routes/seen.tsx", "src/schema.ts", "src/server.ts"),
+    ).toEqual([[], [], ["schema"], ["schema"]]);
+  });
+
   test("a test that names a page leads to it, also with others in a variable", async () => {
     const code = 'for (const url of ["/people", "/seen"]) await renderServer({ url });\n';
     const library = 'import { renderServer } from "vitest-plugin-tanstack-cloudflare/test";\n';

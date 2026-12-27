@@ -91,11 +91,11 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
       order: "pre",
       async handler(id, importer, options) {
         // Vite has an `index.html` import the URLs of a module that Vitest kept, which are as they should.
-        if (!importer || !isScript(fileOf(importer)) || leadsNowhere(id) || isRoute(id)) return;
+        if (!importer || importer.endsWith(".html") || leadsNowhere(id) || isRoute(id)) return;
         const ends =
           leadsNowhere(importer) || knowsItsPages.has(importer) || isSetupFile(fileOf(importer));
         // One in the app stays there.
-        if (!ends && isInApp(importer)) return;
+        if (!ends && isInApp(importer) && !isTestFile(fileOf(importer))) return;
         const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
         if (!resolved || !path.isAbsolute(resolved.id) || isDependency(resolved.id))
           return resolved;
