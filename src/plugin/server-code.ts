@@ -177,9 +177,12 @@ type TestFiles = { dir?: string; include?: string[]; setupFiles?: string | strin
 export const fileOf = (id: string) => normalizePath(id.replace(/\?.*$/, ""));
 
 /** Says which files are those of the tests: code of the browser, next to the server's. */
-export function testFiles(config: ResolvedConfig): (file: string) => boolean {
+export function testFiles(
+  config: ResolvedConfig,
+  setupFiles = (config as { test?: TestFiles }).test?.setupFiles ?? [],
+): (file: string) => boolean {
   const { test = {} } = config as { test?: TestFiles };
-  const { dir = config.root, include = configDefaults.include, setupFiles = [] } = test;
+  const { dir = config.root, include = configDefaults.include } = test;
   return createFilter([
     ...include.map((file) => path.resolve(config.root, dir, file)),
     ...[setupFiles].flat().map((file) => path.resolve(config.root, file)),

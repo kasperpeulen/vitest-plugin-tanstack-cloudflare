@@ -8,3 +8,4 @@ playwright-report
 *.tsbuildinfo
 .tanstack
 test/runs/**/__screenshots__
+test/watched

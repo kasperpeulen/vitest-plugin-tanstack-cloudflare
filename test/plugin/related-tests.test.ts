@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { createVitest, type Vitest } from "vitest/node";
 
 // Which tests `vitest related` and `vitest --changed` find, with Vitest itself:
@@ -10,32 +10,66 @@ import { createVitest, type Vitest } from "vitest/node";
 
 const directory = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
+// Without the modules that Vitest keeps between runs: those can be of an older version of the plugin.
+const start = (root: string, config?: string, fsModuleCachePath?: string) =>
+  createVitest(
+    "test",
+    {
+      root,
+      config,
+      watch: false,
+      reporters: [{}],
+      ...(fsModuleCachePath ? { fsModuleCachePath } : { fsModuleCache: false }),
+    },
+    { root },
+  );
+
+async function relatedTo(vitest: Vitest, file: string): Promise<string[]> {
+  const changed = path.join(vitest.vite.config.root, file);
+  expect(existsSync(changed)).toBe(true);
+  vitest.config.related = [changed];
+  return namesOf(await vitest.getRelevantTestSpecifications());
+}
+
+const namesOf = (specifications: { moduleId: string }[]) =>
+  specifications.map(({ moduleId }) => path.basename(moduleId, ".test.ts")).sort();
+
 function lookup(root: string, config?: string) {
   let vitest: Vitest;
-  const namesOf = (specifications: { moduleId: string }[]) =>
-    specifications.map(({ moduleId }) => path.basename(moduleId, ".test.ts")).sort();
   beforeAll(async () => {
-    vitest = await createVitest("test", { root, config, watch: false, reporters: [{}] }, { root });
+    vitest = await start(root, config);
   });
   afterAll(() => vitest?.close());
   return {
     all: async () => namesOf(await vitest.globTestSpecifications()),
-    async related(file: string) {
-      const changed = path.join(root, file);
-      expect(existsSync(changed)).toBe(true);
-      vitest.config.related = [changed];
-      return namesOf(await vitest.getRelevantTestSpecifications());
-    },
+    related: (file: string) => relatedTo(vitest, file),
   };
 }
 
 describe("of examples/notes", () => {
   const { all, related } = lookup(directory("../../examples/notes"));
 
+  test("a change of a route finds the tests that open it, or a page that links to it", async () => {
+    const profile = await related("src/routes/profile.tsx");
+    expect(profile).toContain("profile");
+    expect(profile).not.toContain("notes-search");
+    const edit = await related("src/routes/notes.$id.edit.tsx");
+    // Opens it, and goes to it from the page of the note.
+    expect(edit).toEqual(expect.arrayContaining(["note-edit", "note-page"]));
+    expect(edit).not.toContain("notes-search");
+    expect(edit).not.toContain("profile");
+  });
+
+  test("a change of a component finds the tests of the routes with it", async () => {
+    const found = await related("src/components/note-form.tsx");
+    expect(found).toEqual(expect.arrayContaining(["note-create", "note-edit"]));
+    expect(found).not.toContain("sign-in");
+  });
+
   test.each([
-    ["a route", "src/routes/notes.new.tsx"],
-    ["a component", "src/components/field.tsx"],
-    ["a module of the server", "src/lib/auth.server.ts"],
+    ["the root layout", "src/routes/__root.tsx"],
+    ["what the root layout imports", "src/lib/account.functions.ts"],
+    ["the server code behind that", "src/lib/auth.server.ts"],
     ["a stylesheet with a query", "src/styles.css"],
     ["the router", "src/router.tsx"],
     ["a migration", "drizzle/20261225225029_productive_madame_hydra/migration.sql"],
@@ -57,17 +91,120 @@ describe("of examples/notes", () => {
   });
 });
 
+const runs = directory("../runs/vitest.config.ts");
+
 describe("of the app of these tests", () => {
-  vi.stubEnv("RUN", "fonts");
-  const { all, related } = lookup(directory("../app"), directory("../runs/vitest.config.ts"));
+  vi.stubEnv("RUN", "watch");
+  const { all, related } = lookup(directory("../app"), runs);
+
+  // `any` opens a URL in a variable, which can be of any route.
+  test.each([
+    ["a route", "src/routes/people.tsx", ["any", "people"]],
+    ["a route that no test opens", "src/routes/seen.tsx", ["any"]],
+    ["a module elsewhere that a route imports", "title.ts", ["any", "home"]],
+    ["what only a Web Worker imports", "src/shout.ts", ["any", "worker"]],
+    ["a component of a page that is linked to", "src/box.tsx", ["any", "form"]],
+    ["an API route that a page asks", "src/routes/api.$.ts", ["any", "form"]],
+  ])("a change of %s finds the tests of that route", async (_, file, tests) => {
+    expect(await related(file)).toEqual(tests);
+  });
 
   test.each([
-    ["what only a Web Worker imports", "src/shout.ts"],
+    ["the Worker", "src/server.ts"],
+    ["what the Worker exports", "src/worker-exports.ts"],
+    ["what a setup file imports", "../runs/watch/hook.ts"],
+    ["a stylesheet", "src/linked-font.css"],
     ["a font of a stylesheet", "src/wide.ttf"],
     ["a file of public/", "public/dot.svg"],
-    ["a module elsewhere that the app imports", "title.ts"],
   ])("a change of %s finds every test", async (_, file) => {
-    expect(await all()).toContain("linked");
+    expect(await all()).toHaveLength(5);
     expect(await related(file)).toEqual(await all());
+  });
+});
+
+describe("of a copy of that app", () => {
+  // Next to the app, which finds its packages from there.
+  const copy = directory("../watched/copy");
+  const app = path.join(copy, "app");
+  const write = (files: Record<string, string>) => {
+    for (const [name, code] of Object.entries(files)) writeFileSync(path.join(copy, name), code);
+  };
+  const route = (name: string, code = "component: () => null") => ({
+    [`app/src/routes/${name}.tsx`]:
+      'import { createFileRoute } from "@tanstack/react-router";\n' +
+      `export const Route = createFileRoute("/")({ ${code} });\n`,
+  });
+  const opens = (url: string) =>
+    'import { renderServer } from "vitest-plugin-tanstack-cloudflare/test";\n' +
+    `await renderServer({ url: "${url}" });\n`;
+  const find = async (...files: string[]) => {
+    const vitest = await start(app, runs, path.join(copy, "cache"));
+    const found = [];
+    for (const file of files) found.push(await relatedTo(vitest, file));
+    await vitest.close();
+    return found;
+  };
+
+  beforeEach(() => {
+    rmSync(copy, { recursive: true, force: true });
+    cpSync(directory("../app"), app, {
+      recursive: true,
+      filter: (source) => path.basename(source) !== "node_modules",
+    });
+    cpSync(directory("../runs/watch"), path.join(copy, "tests"), { recursive: true });
+    vi.stubEnv("APP", app);
+    vi.stubEnv("TESTS", path.join(copy, "tests"));
+  });
+  afterEach(() => rmSync(copy, { recursive: true, force: true }));
+
+  test("a new route is found, also with what Vitest kept of the run before", async () => {
+    write({ "tests/extra.test.ts": opens("/extra") });
+    // Of no route, so it can be any.
+    expect(await find("src/routes/people.tsx")).toEqual([["any", "extra", "people"]]);
+    write(route("extra"));
+    expect(await find("src/routes/people.tsx", "src/routes/extra.tsx")).toEqual([
+      ["any", "people"],
+      ["any", "extra"],
+    ]);
+  });
+
+  test("the routes that TanStack makes of other files are found", async () => {
+    write({
+      ...route("files"),
+      ...route("files.$"),
+      ...route("_signed-in", 'beforeLoad: () => fetch("/worker")'),
+      ...route("_signed-in.settings"),
+      ...route("[_]internal"),
+      ...route("__root.lazy"),
+      "tests/files.test.ts": opens("/files"),
+      "tests/settings.test.ts": opens("/settings"),
+      "tests/internal.test.ts": opens("/_internal"),
+    });
+    const all = ["any", "files", "form", "home", "internal", "people", "settings", "worker"];
+    const names = ["files.$", "_signed-in", "_signed-in.settings", "[_]internal", "__root.lazy"];
+    expect(await find(...names.map((name) => `src/routes/${name}.tsx`))).toEqual([
+      ["any", "files"],
+      ["any", "settings"],
+      ["any", "settings"],
+      ["any", "internal"],
+      all,
+    ]);
+  });
+
+  test("a stylesheet of Tailwind has none of the files that it finds a class in", async () => {
+    write({
+      "app/src/root.css": '@import "tailwindcss";\n',
+      "app/src/routes/__root.tsx":
+        'import "../root.css";\n' + readFileSync(path.join(app, "src/routes/__root.tsx"), "utf8"),
+    });
+    expect(await find("src/routes/people.tsx", "src/root.css")).toEqual([
+      ["any", "people"],
+      ["any", "form", "home", "people", "worker"],
+    ]);
+  });
+
+  test("a directory of migrations can still have to be made", async () => {
+    rmSync(path.join(app, "migrations"), { recursive: true });
+    expect(await find("src/routes/people.tsx")).toEqual([["any", "people"]]);
   });
 });
