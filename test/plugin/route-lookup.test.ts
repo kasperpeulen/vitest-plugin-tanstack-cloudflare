@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, test } from "vitest";
-import { pagesAt, pathsIn, type Route, routesAt, routesOf } from "../../src/plugin/route-lookup.ts";
+import { pathsIn, type Route, routesAt, routesOf } from "../../src/plugin/route-lookup.ts";
 
 // As TanStack's generator has them.
 const node = (name: string, routePath: string, cleanedPath: string, more: object = {}) => ({
@@ -54,6 +54,10 @@ test.each([
   ["/notes/$id/edit", ["notes_.$id.edit"]],
   // As a template literal, which can be `/notes/cart` too.
   ["/notes/\0", ["notes.new", "notes.$id", "(shop).{-$locale}.cart"]],
+  // As one with text around the expression.
+  ["/\0s/new", ["notes.new", "notes.$id", "files.$"]],
+  ["/n\0s/\0", ["notes.new", "notes.$id", "(shop).{-$locale}.cart"]],
+  ["/\0x/new", []],
   ["/cart", ["(shop).{-$locale}.cart"]],
   ["/nl/cart", ["(shop).{-$locale}.cart"]],
   // Of the layout, and of the splat in it.
@@ -65,10 +69,16 @@ test.each([
   expect(at(url)).toEqual(names);
 });
 
-test("a URL that is not read, or that only the splat of the root takes, can be any page", () => {
-  const all = routesOf([...nodes, node("$", "/$", "/$")], root, pieces);
-  expect(namesOf(pagesAt("/notes/new", all))).toEqual(["notes.new"]);
-  for (const url of [undefined, "/nl/notes/new"]) expect(pagesAt(url, all)).toEqual(all);
+test("the page of a layout with an index is that index", () => {
+  const admin = node("admin/route", "/admin", "/admin");
+  const inAdmin = [
+    admin,
+    node("admin/index", "/admin/", "/", { parent: admin }),
+    node("admin/jobs", "/admin/jobs", "/jobs", { parent: admin }),
+  ];
+  const found = routesAt("/admin", routesOf(inAdmin, root, pieces));
+  expect(namesOf(found)).toEqual(["index"]);
+  expect(found[0]!.layouts).toContain("/app/admin/route.tsx");
 });
 
 test("a URL has the basepath, and `to` does not", () => {
@@ -82,16 +92,15 @@ test("a URL has the basepath, and `to` does not", () => {
     root,
     pieces,
   );
-  expect(namesOf(pagesAt("/app/notes/new", based, "/app"))).toEqual(["$", "notes.new"]);
+  expect(namesOf(routesAt("/app/notes/new", based, "/app"))).toEqual(["$", "notes.new"]);
   expect(namesOf(routesAt("/notes/new", based, "/app"))).toEqual(["notes.new"]);
-  expect(namesOf(pagesAt("/app/team/admin", based, "/app"))).toEqual([
+  expect(namesOf(routesAt("/app/team/admin", based, "/app"))).toEqual([
     "app.team.admin",
     "team.$id",
     "$",
   ]);
-  expect(pagesAt("/app/nl/notes/new", based, "/app")).toEqual(based);
   // As a template literal, which can be the basepath.
-  expect(namesOf(pagesAt("/\0/team/admin", based, "/app"))).toContain("team.$id");
+  expect(namesOf(routesAt("/\0/team/admin", based, "/app"))).toContain("team.$id");
 });
 
 test("reads the paths that code names", () => {
@@ -102,6 +111,7 @@ test("reads the paths that code names", () => {
     fetch(\`\${origin}/api/notes/\${id}?full=1\`);
     new URL("https://example.com/docs");
     "a/b".split("/");
+    link(\`\${base}/\${id}/\${name}\`);
     setCookie("name", { path: "/" });
   `);
   expect(named).toEqual(["/notes/$id", "/", "/api/notes/\0?full=1", "/docs"]);
@@ -129,6 +139,7 @@ test.each([
 test.each([
   ['renderServer({ url: "/notes", ssr: true })', ["/notes"]],
   ["renderServer({ url: `/notes/${id}` })", ["/notes/\0"]],
+  ["renderServer({ url: `/${kind}/${id}?full` })", [undefined]],
   ['app.handleRequest("/api/notes", { method: "POST" })', ["/api/notes"]],
   ["renderServer({ url })", [undefined]],
   ['renderServer({ url: "/notes", ...options })', [undefined]],

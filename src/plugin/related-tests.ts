@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { normalizePath, type Plugin, type ResolvedConfig } from "vite";
 import type {} from "vitest/config";
-import { pagesAt, pathsIn, type Route, routesAt } from "./route-lookup.ts";
+import { isSplat, pathsIn, type Route, routesAt } from "./route-lookup.ts";
 import { fileOf, own, testFiles } from "./server-code.ts";
 import { type AppDirectories, watchTests } from "./watch-tests.ts";
 
@@ -22,6 +22,12 @@ import { type AppDirectories, watchTests } from "./watch-tests.ts";
 // id says, and in that of all it imports. The layouts around a page and the
 // modules that the app starts with are too: a menu has links to everything.
 //
+// A helper of the tests often has the paths of many pages, and a test uses a few.
+// So what a test file imports only counts for the pages it names if the test names
+// none itself, and else for those it opens, like a `signIn()`. A setup file is of
+// every test, and opens no page for them by naming it. And what the tests import of
+// the app itself, like its schema, is no page.
+//
 // Watch mode asks the same graph: see watch-tests.ts. After related-lookup.ts
 // of @kasperpeulen/vitest-plugin-rsc.
 
@@ -35,6 +41,8 @@ export interface App extends AppDirectories {
   routeTree: string;
   /** None when TanStack's generator is off: then every test imports every route. */
   routes: Route[];
+  /** The directory of its code. */
+  sources: string;
   basepath?: string;
   /** Its files that are of every page, like its migrations and stylesheets. */
   files: string[];
@@ -51,7 +59,13 @@ const isScript = (file: string) => /\.[cm]?[jt]sx?$/.test(file);
 /** Has `vitest --changed`, `vitest related` and watch mode find the tests of a change of the app. */
 export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
   let isTestFile: (file: string) => boolean;
+  let isSetupFile: (file: string) => boolean;
   let app: App | undefined;
+  /** The ids of the test files that name a page, and of the setup files. */
+  const knowsItsPages = new Set<string>();
+  // Only `transform()` below imports one by its path.
+  const isRoute = (id: string) => !!app?.routes.some(({ files }) => files.includes(id));
+  const isInApp = (id: string) => !!app && normalizePath(id).startsWith(app.sources);
   const plugin: Plugin = {
     name: "tanstack-cloudflare:related-tests",
     apply: "serve",
@@ -60,6 +74,8 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
     configResolved(config) {
       // Not a setup file: a change of what that imports would run every test.
       isTestFile = testFiles(config, []);
+      const isOfTests = testFiles(config);
+      isSetupFile = (file) => isOfTests(file) && !isTestFile(file);
     },
     // After TanStack's generator, which runs as the config is resolved.
     configureVitest({ vitest, project }) {
@@ -74,10 +90,15 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
     resolveId: {
       order: "pre",
       async handler(id, importer, options) {
-        if (!importer || !leadsNowhere(importer) || leadsNowhere(id)) return;
+        if (!importer || leadsNowhere(id) || isRoute(id)) return;
+        const ends = leadsNowhere(importer) || knowsItsPages.has(importer);
+        // One in the app stays there.
+        if (!ends && isInApp(importer)) return;
         const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
         if (!resolved || !path.isAbsolute(resolved.id) || isDependency(resolved.id))
           return resolved;
+        // Only a script names routes, and Vite knows a file like a `.json` by the end of its id.
+        if (!isScript(fileOf(resolved.id)) || (!ends && !isInApp(resolved.id))) return resolved;
         return { ...resolved, id: nowhere(resolved.id) };
       },
     },
@@ -108,14 +129,23 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
       };
       // What a Web Worker imports, which Vite compiles apart.
       if (/[?&](shared)?worker\b/.test(id)) imports.push(file);
-      const { named, opened } = pathsIn(code, isTestFile(file) || undefined);
-      // The app does not open URLs, whatever its functions are called.
-      if (!leadsNowhere(id)) {
-        add(opened.flatMap((url) => pagesAt(url, routes, basepath)));
-        const pages = named.flatMap((path) => routesAt(path, routes, basepath));
-        add(pages, isTestFile(file) ? undefined : nowhere);
+      const isTest = isTestFile(file);
+      const { named, opened } = pathsIn(code, isTest || !isInApp(file) || undefined);
+      const pagesOf = (paths: (string | undefined)[]) =>
+        paths.flatMap((path) => (path ? routesAt(path, routes, basepath) : []));
+      const pages = pagesOf(opened);
+      add(pages);
+      if (!leadsNowhere(id) && !isSetupFile(file)) {
+        const others = pagesOf(named);
+        add(others, isTest ? undefined : nowhere);
+        pages.push(...others);
       }
-      if (isTestFile(file)) {
+      const isKnown = isTest && pages.some(({ path }) => !isSplat(path));
+      // A URL in a variable is one that the test names elsewhere. If it names none, it can be any.
+      if (isTest && !isKnown && opened.length) add(routes);
+      if (isKnown || isSetupFile(file)) knowsItsPages.add(id);
+      else knowsItsPages.delete(id);
+      if (isTest) {
         for (const entry of entries) {
           const resolved = await this.resolve(entry, id);
           if (resolved && path.isAbsolute(resolved.id)) imports.push(nowhere(resolved.id));

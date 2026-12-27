@@ -47,7 +47,14 @@ const segmentsOf = (path: string) => path.toLowerCase().split("/").filter(Boolea
 
 /** What an expression of a template literal is in a path. */
 const PLACEHOLDER = "\0";
-const parameter = /\{?-?\$|\0/;
+const parameter = /\{?-?\$/;
+
+/** Whether a part of a path can be `own`, a part of a route. One like `${role}s` can only be what ends in an `s`. */
+function canBe(segment: string, own: string): boolean {
+  if (segment === own || parameter.test(own) || parameter.test(segment)) return true;
+  const [start, ...others] = segment.split(PLACEHOLDER).map((text) => RegExp.escape(text));
+  return others.length > 0 && new RegExp(`^${[start, ...others].join(".*")}$`).test(own);
+}
 
 /**
  * The routes that `path` can be: of a URL, of a template literal, or as `to` has it. A URL has
@@ -57,19 +64,22 @@ export function routesAt(path: string, routes: Route[], basepath = ""): Route[] 
   const segments = segmentsOf(path.replace(/[?#].*$/, ""));
   const base = segmentsOf(basepath);
   const found = routesOfPath(segments, routes);
-  const isBase = (segment: string, i: number) =>
-    segment === segments[i] || segments[i]?.includes(PLACEHOLDER);
-  if (!base.length || !base.every(isBase)) return found;
+  const isBase = base.every((own, i) => canBe(segments[i] ?? "", own));
+  if (!base.length || !isBase) return found;
   return [...new Set([...found, ...routesOfPath(segments.slice(base.length), routes)])];
 }
 
 function routesOfPath(segments: string[], routes: Route[]): Route[] {
   const same = routes.filter((route) => route.path === segments.join("/"));
+  const isIn = ({ files }: Route, { layouts }: Route) => files.some((it) => layouts.includes(it));
   // Only a layout: then a splat or an optional parameter in it can be of this path too.
-  const isLayout = ({ files }: Route) =>
-    routes.some(({ layouts }) => files.some((file) => layouts.includes(file)));
-  if (same.some((route) => !isLayout(route))) return same;
-  return routes.filter((route) => matches(segmentsOf(route.path), segments));
+  const found = same.some((route) => !routes.some((other) => isIn(route, other)))
+    ? same
+    : routes.filter((route) => matches(segmentsOf(route.path), segments));
+  // The page of a layout with an index is that index.
+  return found.filter(
+    (route) => !found.some((other) => other.path === route.path && isIn(route, other)),
+  );
 }
 
 function matches([own, ...others]: string[], segments: string[]): boolean {
@@ -78,18 +88,11 @@ function matches([own, ...others]: string[], segments: string[]): boolean {
   if (own.startsWith("{-$") && matches(others, segments)) return true;
   const [segment, ...rest] = segments;
   if (segment === undefined) return false;
-  return (
-    (own === segment || parameter.test(own) || parameter.test(segment)) && matches(others, rest)
-  );
+  return canBe(segment, own) && matches(others, rest);
 }
 
-const isSplat = (segment: string) => /^\{?\$\}?$/.test(segment);
-
-/** The pages that a URL opens. One that is not read, or that only the splat of the root takes, can be any. */
-export function pagesAt(url: string | undefined, routes: Route[], basepath?: string): Route[] {
-  const found = url ? routesAt(url, routes, basepath) : [];
-  return found.some(({ path }) => !isSplat(path)) ? found : routes;
-}
+/** Of a route: the splat of the root takes any path, also one that a rewrite makes another route of. */
+export const isSplat = (path: string): boolean => /^\{?\$\}?$/.test(path);
 
 /** The functions of this package that open a URL. */
 const opens = /^(renderServer|handleRequest)$/;
@@ -155,6 +158,9 @@ function urlOf(options: ESTree.Node | undefined): ESTree.Node | undefined {
   return url;
 }
 
+/** `/${id}/${name}` says as little as a variable. */
+const onlyExpressions = /^(\/\0+)+\/?([?#]|$)/;
+
 /** The path that a string or a template literal is. What comes before it can be an origin. */
 function pathIn(node: ESTree.Node | undefined, afterExpression = true): string | undefined {
   const text =
@@ -168,5 +174,5 @@ function pathIn(node: ESTree.Node | undefined, afterExpression = true): string |
     afterExpression ? /^(https?:\/\/[^/]*|\0)(?=\/)/ : /^https?:\/\/[^/]*/,
     "",
   );
-  return path.startsWith("/") ? path : undefined;
+  return path.startsWith("/") && !onlyExpressions.test(path) ? path : undefined;
 }

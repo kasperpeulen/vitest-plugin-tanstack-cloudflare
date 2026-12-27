@@ -103,6 +103,7 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
         "#tanstack-start-entry",
       ],
       routes,
+      sources: `${normalizePath(path.resolve(root, sourcesOf(options)))}/`,
       basepath: options.start?.router?.basepath,
       routeTree: normalizePath(
         path.resolve(
