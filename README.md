@@ -231,7 +231,7 @@ What a tab does not have, it adds:
 
 - **D1** is [SQLite in WebAssembly](https://sqlite.org/wasm), in memory. The frames of a tab share its compiled code, and each has its own memory. After each test it goes back to a copy of its pages, which takes less than a millisecond.
 - **R2, rate limits, Durable Objects, WebSockets and workflows** are small implementations in [`src/cloudflare`](src/cloudflare). [The same tests](test/conformance) run on them and on `workerd`, with Cloudflare's own Vitest plugin. One thing differs on purpose: the period of a rate limit starts with the first call, and not by the clock, so a test cannot run into the next one.
-- **`AsyncLocalStorage`** comes from a transform of `await`, and requests that take turns.
+- **`AsyncLocalStorage`** comes from a transform of async functions and `Promise.all`, and requests that take turns.
 - **`Request` and `Response`** of the server keep the `Cookie` and `Set-Cookie` headers that a browser hides.
 
 ## On a real app
@@ -283,6 +283,6 @@ docker run --rm --init --network host mcr.microsoft.com/playwright:v1.66.0-noble
 
 ## Thanks
 
-The core comes from [`@kasperpeulen/vitest-plugin-rsc`](https://www.npmjs.com/package/@kasperpeulen/vitest-plugin-rsc), which does this for React Server Components, and the locators from [`@kasperpeulen/dom-locators`](https://www.npmjs.com/package/@kasperpeulen/dom-locators), which has code of [Playwright](https://github.com/microsoft/playwright). The code around a page started as that of its plugin for Next.js.
+The core started as that of [`@kasperpeulen/vitest-plugin-rsc`](https://www.npmjs.com/package/@kasperpeulen/vitest-plugin-rsc), which does this for React Server Components. The locators come from [`@kasperpeulen/dom-locators`](https://www.npmjs.com/package/@kasperpeulen/dom-locators), which has code of [Playwright](https://github.com/microsoft/playwright). The code around a page started as that of its plugin for Next.js.
 
 [MIT](LICENSE)

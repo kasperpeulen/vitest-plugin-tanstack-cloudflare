@@ -55,6 +55,14 @@ test("keeps the AsyncLocalStorage of requests at once apart, also after a reques
   ]);
 });
 
+test("asks the database with the AsyncLocalStorage of whoever gave the query away", async () => {
+  expect(await json("/api/store-lazy")).toEqual([
+    "part,request",
+    "part,part,request",
+    "part,request",
+  ]);
+});
+
 test("waits with the next request for what waitUntil() still does", async () => {
   await json("/api/photos");
   expect(await (await handleRequest("/api/later")).text()).toBe("soon");

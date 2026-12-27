@@ -1,4 +1,3 @@
-import { answerPage } from "@kasperpeulen/vitest-plugin-rsc/internal/page-bridge";
 import { statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -13,6 +12,7 @@ import {
   tabCookie,
   waitPath,
 } from "../page/element-protocol.ts";
+import { answerPage } from "./page-server.ts";
 
 // The requests that no `fetch` makes: an `<img>`, a `<video>`, a background of
 // the CSS. They reach the dev server, where the app's Worker is in the tab. So
@@ -68,7 +68,7 @@ export function elementRequests(sources: string): Plugin {
       const isPublic = (pathname: string) =>
         publicDir !== "" &&
         statSync(path.join(publicDir, decodeURI(pathname)), { throwIfNoEntry: false })?.isFile();
-      // The core tells the tab that it joined, and Vite tells on which connection.
+      // This tells the tab that it joined, and Vite tells on which connection.
       answerPage(server, joinEvent, () => {});
       server.ws.on(joinEvent, ({ tab }: { tab: string }, client) => void tabs.set(tab, client));
       server.ws.on("vite:client:disconnect", (_, client) => {

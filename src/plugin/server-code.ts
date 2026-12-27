@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { transformAsyncFunctions } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage-transform";
 import {
   createFilter,
   normalizePath,
@@ -11,13 +10,14 @@ import {
 } from "vite";
 import { configDefaults } from "vitest/config";
 import { registryGlobal } from "../page/registry.ts";
+import { mayWait, transformAsyncFunctions } from "./async-functions.ts";
 import type { Environments } from "./environments.ts";
 
 // The code of the app's server, which runs in the page: it is compiled to use
 // a Worker's `fetch`, `Request` and `Response` in place of the browser's (see
 // platform.ts and browser-context.ts of the page), and its async functions to
-// keep their `AsyncLocalStorage` after an `await`, which a tab does not. After
-// server-code.ts of e2e-stories.
+// keep their `AsyncLocalStorage` after an `await`, which a tab does not: see
+// async-functions.ts. After server-code.ts of e2e-stories.
 
 const serverGlobals = Object.fromEntries(
   ["Request", "Response", "fetch"].flatMap((name) => {
@@ -35,14 +35,16 @@ const noBrowser = Object.fromEntries(
 );
 
 /** For the `define` of the optimizer, which Vite keys its cache on: another value bundles again. */
-export const serverCodeKey = { __tanstack_cloudflare_server_code__: JSON.stringify("2") };
+export const serverCodeKey = { __tanstack_cloudflare_server_code__: JSON.stringify("3") };
 
 /** The directory of this package. */
 export const own = normalizePath(fileURLToPath(new URL("../", import.meta.url)));
-// What runs the tests, and the core: none of it is the app's.
+// What runs the tests: none of it is the app's.
 const ofTests =
   /\/node_modules\/(@?vitest|vite|@kasperpeulen|@sqlite\.org|chai|tinyspy|tinyrainbow|expect-type|loupe|@testing-library)(\/|-)/;
-const mentions = /\bawait\b|\btypeof\b|\bfetch\b|\bRequest\b|\bResponse\b/;
+const mentions = new RegExp(
+  `${mayWait.source}|\\btypeof\\b|\\bfetch\\b|\\bRequest\\b|\\bResponse\\b`,
+);
 
 async function compile(code: string, id: string) {
   const { code: compiled, map } = await transformWithOxc(code, id, {

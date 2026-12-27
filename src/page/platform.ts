@@ -1,5 +1,5 @@
 import * as asyncHooks from "node:async_hooks";
-import { asyncFunctionHooks } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage";
+import { asyncFunctionHooks } from "./async-local-storage.ts";
 import { md5 } from "../cloudflare/md5.ts";
 import { WebSocketPair, WebSocketRequestResponsePair } from "../cloudflare/web-sockets.ts";
 import { registry } from "./registry.ts";

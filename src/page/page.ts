@@ -1,16 +1,9 @@
 /// <reference path="./virtual.d.ts" />
-import {
-  checkFetchedModules,
-  createEnvironmentRunner,
-  environmentModule,
-  forgetHeardVersions,
-  versionOfModules,
-} from "@kasperpeulen/vitest-plugin-rsc/internal/utils";
 import { build } from "virtual:tanstack-cloudflare/files";
 import type { EvaluatedModuleNode, ModuleRunner } from "vite/module-runner";
 import { forgetElements, imagesLoaded } from "./answered-elements.ts";
 import { sendRequest } from "./app-requests.ts";
-import { BROWSER, CLIENT, ENTRY } from "./browser-entries.ts";
+import { CLIENT, ENTRY } from "./browser-entries.ts";
 import {
   emptyDocument,
   loadDocument,
@@ -20,6 +13,13 @@ import {
   type HistoryEntry,
 } from "./document.ts";
 import { recordListeners, recordMessageChannels } from "./leftovers.ts";
+import {
+  checkFetchedModules,
+  createRunner,
+  forgetHeardVersion,
+  importModule,
+  versionOfModules,
+} from "./modules.ts";
 import type { PageStore } from "./page-store.ts";
 import { registry } from "./registry.ts";
 import { settleRequests } from "./server.ts";
@@ -160,15 +160,15 @@ async function startPage(
   const keeps = !hydrates && !build;
   registry.page = { hydrates };
   page.defer(() => (registry.page = undefined));
-  if (hydrates || (kept && kept.modules !== (await versionOfModules(BROWSER)))) leaveKeptApp();
+  if (hydrates || (kept && kept.modules !== (await versionOfModules()))) leaveKeptApp();
   signal.throwIfAborted();
   let app = hydrates ? undefined : kept;
   if (!app) {
     await checkFetchedModules();
-    const runner = createEnvironmentRunner(BROWSER);
+    const runner = createRunner();
     const own = {
       runner,
-      modules: await versionOfModules(BROWSER),
+      modules: await versionOfModules(),
       releases: [() => void runner.close()],
     };
     if (keeps) kept = own;
@@ -186,7 +186,7 @@ async function startPage(
   const channels = recordMessageChannels();
   releases.push(() => channels.remove());
   const started = (async () => {
-    const load = <T>(id: string) => runner.import<T>(environmentModule(BROWSER, id));
+    const load = <T>(id: string) => importModule<T>(runner, id);
     const client = await load<Client>(CLIENT);
     if (keeps) forgetRouter(runner);
     const { unmount, leaveApp } = await client.start(() => load(ENTRY), signal);
@@ -267,4 +267,4 @@ function leaveForNext(): Promise<void> {
     }));
 }
 
-export { forgetHeardVersions };
+export { forgetHeardVersion };

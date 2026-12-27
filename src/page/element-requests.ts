@@ -1,10 +1,9 @@
 /// <reference path="./virtual.d.ts" />
 import { build } from "virtual:tanstack-cloudflare/files";
-import pageHost from "virtual:vitest-plugin-rsc/page-host";
-import { askDevServer } from "@kasperpeulen/vitest-plugin-rsc/internal/utils";
 import { isAppUrl, sendRequest } from "./app-requests.ts";
 import { elementAnswered } from "./answered-elements.ts";
 import { currentContext, tab } from "./browser-context.ts";
+import { askDevServer, listen } from "./dev-server.ts";
 import {
   answerEvent,
   type ElementAnswer,
@@ -32,7 +31,7 @@ function answerDevServer(): Promise<void> {
   return new Promise((joined) => {
     // It fails when the connection closes, also as it opens. Then `missed()` has it try again.
     const join = () => askDevServer<void>(joinEvent, { tab }).then(joined, () => {});
-    pageHost.listen?.({
+    listen({
       heard(event, data) {
         if (event === requestEvent) void answerElement(data as ElementRequest);
       },

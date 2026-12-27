@@ -1,5 +1,5 @@
 /// <reference path="../page/virtual.d.ts" />
-import { SequentialAsyncLocalStorage } from "@kasperpeulen/vitest-plugin-rsc/internal/async-local-storage";
+import { SequentialAsyncLocalStorage } from "../page/async-local-storage.ts";
 // `cloudflare:workers` in the page: `env` and `exports` of the app's Worker,
 // and the classes that it extends.
 

@@ -1,9 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createFileRoute } from "@tanstack/react-router";
-import { waitUntil } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/d1";
+import { int, sqliteTable } from "drizzle-orm/sqlite-core";
 
 const storage = new AsyncLocalStorage<string>();
 let done: string[] = [];
+const people = sqliteTable("people", { id: int().primaryKey() });
 
 const html = (body: string) =>
   new Response(`<!DOCTYPE html><html><body>${body}</body></html>`, {
@@ -48,6 +51,23 @@ export const Route = createFileRoute("/api/$")({
               const inner = await fetch(new URL("/api/store-inner", url));
               return Response.json([storage.getStore(), await inner.text()]);
             });
+          case "store-lazy": {
+            // The database is only asked once somebody waits for the query.
+            const asked: (string | undefined)[] = [];
+            const logger = { logQuery: () => void asked.push(storage.getStore()) };
+            const db = drizzle((env as { DB: D1Database }).DB, { logger });
+            const find = async () => db.select().from(people);
+            const both = () => Promise.all([db.select().from(people), db.$count(people)]);
+            return storage.run("request", async () => {
+              const seen = [];
+              for (const part of [find, both, async () => await db.select().from(people)]) {
+                await storage.run("part", part);
+                await db.select().from(people);
+                seen.push(asked.splice(0).join());
+              }
+              return Response.json(seen);
+            });
+          }
           case "store-inner":
             return new Response("ok");
           case "late": {
