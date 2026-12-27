@@ -22,13 +22,8 @@ type RouteNode = {
 };
 type RoutePieces = Record<string, Record<string, RouteNode | undefined>>;
 
-/** The routes as TanStack's generator found them. With a `basepath`, `to` does not have it, and a URL does. */
-export function routesOf(
-  nodes: RouteNode[],
-  root: RouteNode,
-  pieces: RoutePieces,
-  basepath = "",
-): Route[] {
+/** The routes as TanStack's generator found them. */
+export function routesOf(nodes: RouteNode[], root: RouteNode, pieces: RoutePieces): Route[] {
   const filesOf = (node: RouteNode) =>
     [
       ...(node.isVirtual ? [] : [node]),
@@ -36,19 +31,14 @@ export function routesOf(
     ].map(({ fullPath }) => normalizePath(fullPath));
   return nodes
     .filter(({ isNonPath }) => !isNonPath)
-    .flatMap((node) => {
+    .map((node) => {
       const layouts = filesOf(root);
       let path = node.cleanedPath ?? "";
       for (let { parent } = node; parent; parent = parent.parent) {
         layouts.push(...filesOf(parent));
         path = `${parent.cleanedPath ?? ""}${path}`;
       }
-      const bases = segmentsOf(basepath).length ? ["", `${basepath}/`] : [""];
-      return bases.map((base) => ({
-        path: segmentsOf(base + path).join("/"),
-        files: filesOf(node),
-        layouts,
-      }));
+      return { path: segmentsOf(path).join("/"), files: filesOf(node), layouts };
     });
 }
 
@@ -59,9 +49,19 @@ const segmentsOf = (path: string) => path.toLowerCase().split("/").filter(Boolea
 const PLACEHOLDER = "\0";
 const parameter = /\{?-?\$|\0/;
 
-/** The routes that `path` can be: of a URL, of a template literal, or as `to` has it. */
-export function routesAt(path: string, routes: Route[]): Route[] {
+/**
+ * The routes that `path` can be: of a URL, of a template literal, or as `to` has it. A URL has
+ * the `basepath` in front, and `to` does not. The path does not say which of the two it is.
+ */
+export function routesAt(path: string, routes: Route[], basepath = ""): Route[] {
   const segments = segmentsOf(path.replace(/[?#].*$/, ""));
+  const base = segmentsOf(basepath);
+  const found = routesOfPath(segments, routes);
+  if (!base.length || base.some((segment, i) => segment !== segments[i])) return found;
+  return [...new Set([...found, ...routesOfPath(segments.slice(base.length), routes)])];
+}
+
+function routesOfPath(segments: string[], routes: Route[]): Route[] {
   const same = routes.filter((route) => route.path === segments.join("/"));
   // Only a layout: then a splat or an optional parameter in it can be of this path too.
   const isLayout = ({ files }: Route) =>
@@ -84,16 +84,18 @@ function matches([own, ...others]: string[], segments: string[]): boolean {
 const isSplat = (segment: string) => /^\{?\$\}?$/.test(segment);
 
 /** The pages that a URL opens. One that is not read, or that only the splat of the root takes, can be any. */
-export function pagesAt(url: string | undefined, routes: Route[]): Route[] {
-  const found = url ? routesAt(url, routes) : [];
+export function pagesAt(url: string | undefined, routes: Route[], basepath?: string): Route[] {
+  const found = url ? routesAt(url, routes, basepath) : [];
   return found.some(({ path }) => !isSplat(path)) ? found : routes;
 }
 
 /** The functions of this package that open a URL. */
 const opens = /^(renderServer|handleRequest)$/;
 
-/** From which only code of the tests imports. */
-const testingLibrary = "vitest-plugin-tanstack-cloudflare/test";
+// Which code can call them. A test can have them from a helper, under any name of a module. The
+// app does not import them, but often has a `handleRequest()` of its own.
+const canOpen =
+  /\brenderServer\b|vitest-plugin-tanstack-cloudflare\/test|\b(import|export)\s*(\*|\{[^}]*\bhandleRequest\b[^}]*\}\s*from\b)/;
 
 /**
  * The paths that the code of a module has, and those of the URLs it opens:
@@ -101,7 +103,7 @@ const testingLibrary = "vitest-plugin-tanstack-cloudflare/test";
  */
 export function pathsIn(
   code: string,
-  ofTests = code.includes(testingLibrary),
+  ofTests = canOpen.test(code),
 ): { named: string[]; opened: (string | undefined)[] } {
   const named: string[] = [];
   const opened: (string | undefined)[] = [];

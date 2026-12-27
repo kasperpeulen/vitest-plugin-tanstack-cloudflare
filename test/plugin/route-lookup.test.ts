@@ -72,10 +72,24 @@ test("a URL that is not read, or that only the splat of the root takes, can be a
 });
 
 test("a URL has the basepath, and `to` does not", () => {
-  const based = routesOf([...nodes, node("$slug", "/$slug", "/$slug")], root, pieces, "/app");
-  expect(namesOf(pagesAt("/app/notes/new", based))).toEqual(["notes.new"]);
-  expect(namesOf(pagesAt("/app", based))).toEqual(["index"]);
-  expect(namesOf(routesAt("/notes/new", based))).toEqual(["notes.new"]);
+  const based = routesOf(
+    [
+      ...nodes,
+      node("team.$id", "/team/$id", "/team/$id"),
+      node("app.team.admin", "/app/team/admin", "/app/team/admin"),
+      node("$", "/$", "/$"),
+    ],
+    root,
+    pieces,
+  );
+  expect(namesOf(pagesAt("/app/notes/new", based, "/app"))).toEqual(["$", "notes.new"]);
+  expect(namesOf(routesAt("/notes/new", based, "/app"))).toEqual(["notes.new"]);
+  expect(namesOf(pagesAt("/app/team/admin", based, "/app"))).toEqual([
+    "app.team.admin",
+    "team.$id",
+    "$",
+  ]);
+  expect(pagesAt("/app/nl/notes/new", based, "/app")).toEqual(based);
 });
 
 test("reads the paths that code names", () => {
@@ -97,8 +111,15 @@ test("reads the paths that code names", () => {
 test("a function of the app can have the name of one that opens a URL", () => {
   const code = "const handleRequest = (request) => handler(request); handleRequest(request);";
   expect(pathsIn(code).opened).toEqual([]);
-  const library = 'import { handleRequest } from "vitest-plugin-tanstack-cloudflare/test";';
-  expect(pathsIn(`${library} handleRequest(request);`).opened).toEqual([undefined]);
+});
+
+test.each([
+  'import { handleRequest } from "vitest-plugin-tanstack-cloudflare/test"; handleRequest(url);',
+  'import { handleRequest } from "#test/library"; handleRequest(url);',
+  'import * as library from "#test/library"; library.handleRequest(url);',
+  'import { renderServer } from "#test/library"; renderServer({ url });',
+])("a helper of the tests has them from any module: %s", (code) => {
+  expect(pathsIn(code).opened).toEqual([undefined]);
 });
 
 test.each([

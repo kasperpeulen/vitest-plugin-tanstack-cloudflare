@@ -1,4 +1,3 @@
-import path from "node:path";
 import { createFilter, type DevEnvironment, normalizePath } from "vite";
 import type { TestProject, Vitest } from "vitest/node";
 import { own } from "./server-code.ts";
@@ -115,12 +114,10 @@ function finderOf(
         if (seen.has(url) || url.includes("/node_modules/")) return;
         seen.add(url);
         // One that does not compile keeps what it imported before.
-        await ssr!.transformRequest(url).catch(() => {});
-        const module = await ssr!.moduleGraph.getModuleByUrl(url);
-        const imported = [...(module?.importedModules ?? [])];
-        // Not a file that is only watched.
+        const compiled = await ssr!.transformRequest(url).catch(() => null);
+        // Not the files that are only watched.
         await Promise.all(
-          imported.map(({ url, id }) => (id && path.isAbsolute(id) ? compile(url) : undefined)),
+          [...(compiled?.deps ?? []), ...(compiled?.dynamicDeps ?? [])].map(compile),
         );
       };
       await Promise.all([...setupFiles, ...found].map(compile));

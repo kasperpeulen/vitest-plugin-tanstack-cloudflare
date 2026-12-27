@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { normalizePath, type Plugin, type ResolvedConfig } from "vite";
 import type {} from "vitest/config";
@@ -35,6 +35,7 @@ export interface App extends AppDirectories {
   routeTree: string;
   /** None when TanStack's generator is off: then every test imports every route. */
   routes: Route[];
+  basepath?: string;
   /** Its files that are of every page, like its migrations and stylesheets. */
   files: string[];
 }
@@ -86,14 +87,15 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
       // would be of its stylesheet, and that one is of every page.
       handler(id) {
         const file = fileOf(id);
-        if (!/\.(css|pcss|postcss)$/.test(file) || !path.isAbsolute(file)) return;
-        if (!isDependency(file) && /tailwind/.test(readFileSync(file, "utf8"))) return "";
+        if (!app || !/\.(css|pcss|postcss)$/.test(file) || !path.isAbsolute(file)) return;
+        if (isDependency(file) || !existsSync(file)) return;
+        if (/tailwind/.test(readFileSync(file, "utf8"))) return "";
       },
     },
     async transform(code, id) {
       const file = fileOf(id);
       if (!app || !isScript(file) || !path.isAbsolute(file) || isDependency(file)) return;
-      const { entries, files, routes, routeTree } = app;
+      const { basepath, entries, files, routes, routeTree } = app;
       if (file === routeTree && routes.length) {
         return { code: "export const routeTree = {};", map: null };
       }
@@ -107,13 +109,12 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
       // What a Web Worker imports, which Vite compiles apart.
       if (/[?&](shared)?worker\b/.test(id)) imports.push(file);
       const { named, opened } = pathsIn(code, isTestFile(file) || undefined);
-      add(opened.flatMap((url) => pagesAt(url, routes)));
-      if (isTestFile(file)) add(named.flatMap((path) => routesAt(path, routes)));
-      else if (!leadsNowhere(id))
-        add(
-          named.flatMap((path) => routesAt(path, routes)),
-          nowhere,
-        );
+      // The app does not open URLs, whatever its functions are called.
+      if (!leadsNowhere(id)) {
+        add(opened.flatMap((url) => pagesAt(url, routes, basepath)));
+        const pages = named.flatMap((path) => routesAt(path, routes, basepath));
+        add(pages, isTestFile(file) ? undefined : nowhere);
+      }
       if (isTestFile(file)) {
         for (const entry of entries) {
           const resolved = await this.resolve(entry, id);

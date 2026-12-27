@@ -103,6 +103,7 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
         "#tanstack-start-entry",
       ],
       routes,
+      basepath: options.start?.router?.basepath,
       routeTree: normalizePath(
         path.resolve(
           root,
@@ -132,7 +133,7 @@ function withRoutes(start: StartOptions = {}, found: (routes: Route[]) => void):
   const plugin: NonNullable<NonNullable<StartOptions["router"]>["plugins"]>[number] = {
     name: "tanstack-cloudflare:routes",
     onRouteTreeChanged: ({ routeNodes, rootRouteNode, acc }) =>
-      found(routesOf(routeNodes, rootRouteNode, acc.routePiecesByPath, start.router?.basepath)),
+      found(routesOf(routeNodes, rootRouteNode, acc.routePiecesByPath)),
   };
   return {
     ...start,
