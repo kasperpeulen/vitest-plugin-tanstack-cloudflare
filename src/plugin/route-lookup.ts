@@ -1,0 +1,133 @@
+import { type ESTree, normalizePath, parseAst, Visitor } from "vite";
+
+// Which routes the code of a module names, for the lookup of related-tests.ts:
+// `renderServer({ url: "/notes" })` of a test, and `<Link to="/notes/$id">`,
+// `redirect({ to: "/sign-in" })` or `fetch("/api/notes")` of the app. They are
+// all a string that is the path of a route, so that is all this looks for.
+
+/** A route of the app: its path as `to` has it, its files, and those of the layouts around it. */
+export type Route = { path: string; files: string[]; layouts: string[] };
+
+/** What TanStack's generator says of a route file. */
+type RouteNode = {
+  fullPath: string;
+  routePath?: string;
+  isVirtual?: boolean;
+  parent?: RouteNode;
+};
+type RoutePieces = Record<string, Record<string, RouteNode | undefined>>;
+
+/** The routes as TanStack's generator found them. */
+export function routesOf(nodes: RouteNode[], root: RouteNode, pieces: RoutePieces): Route[] {
+  const filesOf = (node: RouteNode) => [
+    // A lazy route without a file of its own is virtual.
+    ...(node.isVirtual ? [] : [node.fullPath]),
+    ...Object.values(pieces[node.routePath!] ?? {}).map((piece) => piece!.fullPath),
+  ];
+  return nodes.map((node) => {
+    const layouts = [];
+    for (let { parent } = node; parent; parent = parent.parent) layouts.push(...filesOf(parent));
+    return {
+      path: pathOf(node.routePath!),
+      files: filesOf(node).map(normalizePath),
+      layouts: [root.fullPath, ...layouts].map(normalizePath),
+    };
+  });
+}
+
+/** Without what is only in the name of a file: `/_signed-in`, `/(shop)`, and the `_` of `/notes_`. */
+const pathOf = (routePath: string) =>
+  segmentsOf(routePath)
+    .filter((segment) => !/^(_.*|\(.*\))$/.test(segment))
+    .map((segment) => segment.replace(/_$/, ""))
+    .join("/");
+
+const segmentsOf = (path: string) => path.split("/").filter(Boolean);
+
+/** What an expression of a template literal is in a path. */
+const PLACEHOLDER = "\0";
+const parameter = /\{?-?\$|\0/;
+
+/** The routes that `path` can be: of a URL, of a template literal, or as `to` has it. */
+export function routesAt(path: string, routes: Route[]): Route[] {
+  const segments = segmentsOf(path.replace(/[?#].*$/, ""));
+  const same = routes.filter((route) => route.path === segments.join("/"));
+  return same.length ? same : routes.filter((route) => matches(segmentsOf(route.path), segments));
+}
+
+function matches([own, ...others]: string[], segments: string[]): boolean {
+  if (own === undefined) return segments.length === 0;
+  // A splat takes the rest, and an optional parameter can be left out.
+  if (/^\{?\$\}?$/.test(own)) return true;
+  if (own.startsWith("{-$") && matches(others, segments)) return true;
+  const [segment, ...rest] = segments;
+  if (segment === undefined) return false;
+  return (
+    (own === segment || parameter.test(own) || parameter.test(segment)) && matches(others, rest)
+  );
+}
+
+/** The functions of this package that open a URL. */
+const opens = /^(renderServer|handleRequest)$/;
+
+/**
+ * The paths that the code of a module has, and those of the URLs it opens:
+ * `undefined` for one that is not a string or a template literal in the call.
+ */
+export function pathsIn(code: string): { named: string[]; opened: (string | undefined)[] } {
+  const named: string[] = [];
+  const opened: (string | undefined)[] = [];
+  const read = new Set<number>();
+  const add = (node: ESTree.Node) => {
+    const path = pathIn(node);
+    // That one is mostly something else, as in `split("/")`.
+    if (path && path !== "/") named.push(path);
+  };
+  new Visitor({
+    Literal: add,
+    TemplateLiteral: add,
+    Property({ key, value }) {
+      if (/^(to|href|url)$/.test(nameOf(key)) && pathIn(value) === "/") named.push("/");
+    },
+    ImportSpecifier({ imported, local }) {
+      if (nameOf(imported) === local.name) read.add(imported.start).add(local.start);
+    },
+    CallExpression({ callee, arguments: [argument] }) {
+      const name = callee.type === "MemberExpression" ? callee.property : callee;
+      if (!opens.test(nameOf(name))) return;
+      read.add(name.start);
+      opened.push(pathIn(nameOf(name) === "renderServer" ? urlOf(argument) : argument));
+    },
+    // Passed on, or with another name: whoever calls it can open any URL.
+    Identifier(node) {
+      if (opens.test(node.name) && !read.has(node.start)) opened.push(undefined);
+    },
+  }).visit(parseAst(code));
+  return { named, opened };
+}
+
+const nameOf = (node: ESTree.Node) => (node.type === "Identifier" ? node.name : "");
+
+/** The `url` of an object literal, unless a spread or a computed key can be another one. */
+function urlOf(options: ESTree.Node | undefined): ESTree.Node | undefined {
+  if (options?.type !== "ObjectExpression") return;
+  let url: ESTree.Node | undefined;
+  for (const property of options.properties) {
+    if (property.type !== "Property" || property.computed) return;
+    if (nameOf(property.key) === "url") url = property.value;
+  }
+  return url;
+}
+
+function pathIn(node: ESTree.Node | undefined): string | undefined {
+  const text =
+    node?.type === "Literal"
+      ? node.value
+      : node?.type === "TemplateLiteral"
+        ? node.quasis.map(({ value }) => value.cooked).join(PLACEHOLDER)
+        : undefined;
+  if (typeof text !== "string") return;
+  // Without the origin of a URL, also one in a variable.
+  const path = text.replace(/^(https?:\/\/[^/]*|\0)(?=\/)/, "");
+  return path.startsWith("/") ? path : undefined;
+}

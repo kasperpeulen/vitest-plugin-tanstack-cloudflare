@@ -21,6 +21,7 @@ import { bundledRouter } from "./dependencies.ts";
 import { elementRequests } from "./element-requests.ts";
 import { resolveSpeedFeatures, type ModeOptions } from "./mode.ts";
 import { relatedTests } from "./related-tests.ts";
+import { type Route, routesOf } from "./route-lookup.ts";
 import { staticBuild, type StaticBuild } from "./static-build.ts";
 
 export type { Bindings };
@@ -79,13 +80,15 @@ const startPackages = [
 export function tanstackCloudflare(options: Options = {}): PluginOption {
   const environments: Environments = { server: SERVER };
   const build = staticBuild(environments);
+  let routes: Route[] = [];
+  const start = withRoutes(options.start, (found) => (routes = found));
   return [
     page(options, environments, build),
     build.plugins,
     corePlugins(),
     elementRequests(sourcesOf(options)),
     cachedStyles(),
-    renameEnvironments(tanstackStart(options.start), environments),
+    renameEnvironments(tanstackStart(start), environments),
     serverEnv(environments),
     serverStyles(environments, sourcesOf(options)),
     serverCode(environments),
@@ -99,17 +102,41 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
         "#tanstack-router-entry",
         "#tanstack-start-entry",
       ],
-      files: [
-        ...Object.values(options.d1 ?? {}).flatMap(({ migrations }) =>
-          migrationFiles(path.resolve(root, migrations)),
+      routes,
+      routeTree: normalizePath(
+        path.resolve(
+          root,
+          sourcesOf(options),
+          options.start?.router?.generatedRouteTree ?? "routeTree.gen.ts",
         ),
-        // What no import shows is mostly here, like the modules of a Web Worker
-        // and the fonts of a stylesheet.
-        ...filesIn(path.resolve(root, sourcesOf(options))),
+      ),
+      files: [
+        ...migrationsOf(options, root).flatMap(migrationFiles),
+        // The fonts and images of a stylesheet or of a page. The imports show the rest.
+        ...filesIn(path.resolve(root, sourcesOf(options))).filter(
+          (file) => !/\.([cm]?[jt]sx?|css)$/.test(file),
+        ),
         ...filesIn(publicDir),
       ],
+      directories: [...migrationsOf(options, root), ...(publicDir ? [publicDir] : [])],
+      modules: [`\0${OPTIONS}`, `\0${FILES}`],
     })),
   ];
+}
+
+type StartOptions = NonNullable<Options["start"]>;
+
+/** TanStack Start's options, with a plugin of its route generator that hands over the routes. */
+function withRoutes(start: StartOptions = {}, found: (routes: Route[]) => void): StartOptions {
+  const plugin: NonNullable<NonNullable<StartOptions["router"]>["plugins"]>[number] = {
+    name: "tanstack-cloudflare:routes",
+    onRouteTreeChanged: ({ routeNodes, rootRouteNode, acc }) =>
+      found(routesOf(routeNodes, rootRouteNode, acc.routePiecesByPath)),
+  };
+  return {
+    ...start,
+    router: { ...start.router, plugins: [...(start.router?.plugins ?? []), plugin] },
+  };
 }
 
 /** The module of the Worker, as another module can import it. */
@@ -277,6 +304,10 @@ function optionsModule(options: Options, root: string): string {
   };
   return `export default ${JSON.stringify(value)};`;
 }
+
+/** The directories with the migrations of the databases. */
+const migrationsOf = ({ d1 = {} }: Options, root: string) =>
+  Object.values(d1).map(({ migrations }) => path.resolve(root, migrations));
 
 /** The migrations of drizzle-kit or wrangler in `directory`, in order. */
 function migrationFiles(directory: string): string[] {
