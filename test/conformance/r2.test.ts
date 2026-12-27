@@ -107,7 +107,8 @@ test("refuses parts that R2 does not take", async () => {
   const { uploadId } = await bucket.createMultipartUpload("one");
   const other = bucket.resumeMultipartUpload("other", uploadId);
   await expect(other.uploadPart(1, "a")).rejects.toThrow("(10024)");
-});
+  // Many megabytes, which take WebKit most of 15 seconds.
+}, 30_000);
 
 test("refuses a limit that R2 does not take", async () => {
   for (const limit of [0, 1001]) await expect(bucket.list({ limit })).rejects.toThrow("(10022)");

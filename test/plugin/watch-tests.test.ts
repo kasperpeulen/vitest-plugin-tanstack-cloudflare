@@ -52,4 +52,13 @@ test("leaves a change to Vitest until it knows, and for what another project has
   await unit.vite.environments.ssr.transformRequest("/title.ts");
   expect(testsOf("title.ts")).toBeUndefined();
   expect(testsOf("src/routes/people.tsx")).toEqual(["any", "people"]);
+
+  // Only the server of Vitest itself watches files, and not that of a project.
+  const { client } = vitest.projects.find((project) => project !== unit)!.vite.environments;
+  const options = "virtual:tanstack-cloudflare/options";
+  await client!.transformRequest(options);
+  const module = client!.moduleGraph.getModuleById(`\0${options}`)!;
+  expect(module.transformResult).not.toBeNull();
+  vitest.vite.watcher.emit("all", "add", path.join(root, "migrations/0002_new.sql"));
+  expect(module.transformResult).toBeNull();
 });

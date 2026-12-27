@@ -111,10 +111,11 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
         ),
       ),
       files: [
-        ...migrationsOf(options, root).flatMap(migrationFiles),
-        // The fonts and images of a stylesheet or of a page. The imports show the rest.
+        // A global setup can still have to make them.
+        ...migrationsOf(options, root).filter(existsSync).flatMap(migrationFiles),
+        // Stylesheets, with their fonts and images. The imports show the rest.
         ...filesIn(path.resolve(root, sourcesOf(options))).filter(
-          (file) => !/\.([cm]?[jt]sx?|css)$/.test(file),
+          (file) => !/\.[cm]?[jt]sx?$/.test(file),
         ),
         ...filesIn(publicDir),
       ],
@@ -131,7 +132,7 @@ function withRoutes(start: StartOptions = {}, found: (routes: Route[]) => void):
   const plugin: NonNullable<NonNullable<StartOptions["router"]>["plugins"]>[number] = {
     name: "tanstack-cloudflare:routes",
     onRouteTreeChanged: ({ routeNodes, rootRouteNode, acc }) =>
-      found(routesOf(routeNodes, rootRouteNode, acc.routePiecesByPath)),
+      found(routesOf(routeNodes, rootRouteNode, acc.routePiecesByPath, start.router?.basepath)),
   };
   return {
     ...start,

@@ -1,7 +1,7 @@
-import { cpSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { createVitest, type Vitest } from "vitest/node";
 
 // Which tests `vitest related` and `vitest --changed` find, with Vitest itself:
@@ -105,7 +105,6 @@ describe("of the app of these tests", () => {
     ["what only a Web Worker imports", "src/shout.ts", ["any", "worker"]],
     ["a component of a page that is linked to", "src/box.tsx", ["any", "form"]],
     ["an API route that a page asks", "src/routes/api.$.ts", ["any", "form"]],
-    ["a stylesheet of a route", "src/linked-font.css", ["any"]],
   ])("a change of %s finds the tests of that route", async (_, file, tests) => {
     expect(await related(file)).toEqual(tests);
   });
@@ -114,6 +113,7 @@ describe("of the app of these tests", () => {
     ["the Worker", "src/server.ts"],
     ["what the Worker exports", "src/worker-exports.ts"],
     ["what a setup file imports", "../runs/watch/hook.ts"],
+    ["a stylesheet", "src/linked-font.css"],
     ["a font of a stylesheet", "src/wide.ttf"],
     ["a file of public/", "public/dot.svg"],
   ])("a change of %s finds every test", async (_, file) => {
@@ -122,41 +122,89 @@ describe("of the app of these tests", () => {
   });
 });
 
-test("a new route is found, also with what Vitest kept of the run before", async () => {
+describe("of a copy of that app", () => {
   // Next to the app, which finds its packages from there.
-  const copy = directory("../watched/cache");
-  onTestFinished(() => rmSync(copy, { recursive: true, force: true }));
+  const copy = directory("../watched/copy");
   const app = path.join(copy, "app");
-  rmSync(copy, { recursive: true, force: true });
-  cpSync(directory("../app"), app, {
-    recursive: true,
-    filter: (source) => path.basename(source) !== "node_modules",
+  const write = (files: Record<string, string>) => {
+    for (const [name, code] of Object.entries(files)) writeFileSync(path.join(copy, name), code);
+  };
+  const route = (name: string, code = "component: () => null") => ({
+    [`app/src/routes/${name}.tsx`]:
+      'import { createFileRoute } from "@tanstack/react-router";\n' +
+      `export const Route = createFileRoute("/")({ ${code} });\n`,
   });
-  const tests = path.join(copy, "tests");
-  cpSync(directory("../runs/watch"), tests, { recursive: true });
-  writeFileSync(
-    path.join(tests, "extra.test.ts"),
+  const opens = (url: string) =>
     'import { renderServer } from "vitest-plugin-tanstack-cloudflare/test";\n' +
-      'await renderServer({ url: "/extra" });\n',
-  );
-  vi.stubEnv("APP", app);
-  vi.stubEnv("TESTS", tests);
-  const find = async (file: string) => {
+    `await renderServer({ url: "${url}" });\n`;
+  const find = async (...files: string[]) => {
     const vitest = await start(app, runs, path.join(copy, "cache"));
-    try {
-      return await relatedTo(vitest, file);
-    } finally {
-      await vitest.close();
-    }
+    const found = [];
+    for (const file of files) found.push(await relatedTo(vitest, file));
+    await vitest.close();
+    return found;
   };
 
-  // Of no route, so it can be any.
-  expect(await find("src/routes/people.tsx")).toEqual(["any", "extra", "people"]);
-  writeFileSync(
-    path.join(app, "src/routes/extra.tsx"),
-    'import { createFileRoute } from "@tanstack/react-router";\n' +
-      'export const Route = createFileRoute("/extra")({ component: () => <h1>Extra</h1> });\n',
-  );
-  expect(await find("src/routes/people.tsx")).toEqual(["any", "people"]);
-  expect(await find("src/routes/extra.tsx")).toEqual(["any", "extra"]);
+  beforeEach(() => {
+    rmSync(copy, { recursive: true, force: true });
+    cpSync(directory("../app"), app, {
+      recursive: true,
+      filter: (source) => path.basename(source) !== "node_modules",
+    });
+    cpSync(directory("../runs/watch"), path.join(copy, "tests"), { recursive: true });
+    vi.stubEnv("APP", app);
+    vi.stubEnv("TESTS", path.join(copy, "tests"));
+  });
+  afterEach(() => rmSync(copy, { recursive: true, force: true }));
+
+  test("a new route is found, also with what Vitest kept of the run before", async () => {
+    write({ "tests/extra.test.ts": opens("/extra") });
+    // Of no route, so it can be any.
+    expect(await find("src/routes/people.tsx")).toEqual([["any", "extra", "people"]]);
+    write(route("extra"));
+    expect(await find("src/routes/people.tsx", "src/routes/extra.tsx")).toEqual([
+      ["any", "people"],
+      ["any", "extra"],
+    ]);
+  });
+
+  test("the routes that TanStack makes of other files are found", async () => {
+    write({
+      ...route("files"),
+      ...route("files.$"),
+      ...route("_signed-in", 'beforeLoad: () => fetch("/worker")'),
+      ...route("_signed-in.settings"),
+      ...route("[_]internal"),
+      ...route("__root.lazy"),
+      "tests/files.test.ts": opens("/files"),
+      "tests/settings.test.ts": opens("/settings"),
+      "tests/internal.test.ts": opens("/_internal"),
+    });
+    const all = ["any", "files", "form", "home", "internal", "people", "settings", "worker"];
+    const names = ["files.$", "_signed-in", "_signed-in.settings", "[_]internal", "__root.lazy"];
+    expect(await find(...names.map((name) => `src/routes/${name}.tsx`))).toEqual([
+      ["any", "files"],
+      ["any", "settings"],
+      ["any", "settings"],
+      ["any", "internal"],
+      all,
+    ]);
+  });
+
+  test("a stylesheet of Tailwind has none of the files that it finds a class in", async () => {
+    write({
+      "app/src/root.css": '@import "tailwindcss";\n',
+      "app/src/routes/__root.tsx":
+        'import "../root.css";\n' + readFileSync(path.join(app, "src/routes/__root.tsx"), "utf8"),
+    });
+    expect(await find("src/routes/people.tsx", "src/root.css")).toEqual([
+      ["any", "people"],
+      ["any", "form", "home", "people", "worker"],
+    ]);
+  });
+
+  test("a directory of migrations can still have to be made", async () => {
+    rmSync(path.join(app, "migrations"), { recursive: true });
+    expect(await find("src/routes/people.tsx")).toEqual([["any", "people"]]);
+  });
 });

@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { normalizePath, type Plugin, type ResolvedConfig } from "vite";
 import type {} from "vitest/config";
-import { pathsIn, type Route, routesAt } from "./route-lookup.ts";
+import { pagesAt, pathsIn, type Route, routesAt } from "./route-lookup.ts";
 import { fileOf, own, testFiles } from "./server-code.ts";
 import { type AppDirectories, watchTests } from "./watch-tests.ts";
 
@@ -35,7 +35,7 @@ export interface App extends AppDirectories {
   routeTree: string;
   /** None when TanStack's generator is off: then every test imports every route. */
   routes: Route[];
-  /** Its files that no import shows, like its migrations. */
+  /** Its files that are of every page, like its migrations and stylesheets. */
   files: string[];
 }
 
@@ -50,7 +50,7 @@ const isScript = (file: string) => /\.[cm]?[jt]sx?$/.test(file);
 /** Has `vitest --changed`, `vitest related` and watch mode find the tests of a change of the app. */
 export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
   let isTestFile: (file: string) => boolean;
-  let app: App;
+  let app: App | undefined;
   const plugin: Plugin = {
     name: "tanstack-cloudflare:related-tests",
     apply: "serve",
@@ -61,15 +61,13 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
       isTestFile = testFiles(config, []);
     },
     // After TanStack's generator, which runs as the config is resolved.
-    configureServer({ config }) {
-      app = appOf(config);
+    configureVitest({ vitest, project }) {
+      app = appOf(project.vite.config);
       // Vitest can keep a compiled module by its code and the names of the plugins, and these
       // imports depend on the app too. Its `defineCacheKeyGenerator()` does nothing in Browser
       // Mode: https://github.com/vitest-dev/vitest/issues/12154
       const key = createHash("sha1").update(JSON.stringify(app)).digest("hex");
       plugin.name = `tanstack-cloudflare:related-tests:${key}`;
-    },
-    configureVitest({ vitest, project }) {
       if (vitest.config.watch) watchTests(vitest, project, app);
     },
     resolveId: {
@@ -84,33 +82,38 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
     },
     load: {
       order: "pre",
-      // Without what a plugin like Tailwind makes of it: that one watches every
-      // file it finds a class in, so each of them would be of this stylesheet.
-      handler: (id) => (isStylesheet(id) ? "" : undefined),
+      // Tailwind watches every file that it finds a class in, so each of them
+      // would be of its stylesheet, and that one is of every page.
+      handler(id) {
+        const file = fileOf(id);
+        if (!/\.(css|pcss|postcss)$/.test(file) || !path.isAbsolute(file)) return;
+        if (!isDependency(file) && /tailwind/.test(readFileSync(file, "utf8"))) return "";
+      },
     },
     async transform(code, id) {
       const file = fileOf(id);
-      if (!path.isAbsolute(file) || isDependency(file)) return;
+      if (!app || !isScript(file) || !path.isAbsolute(file) || isDependency(file)) return;
       const { entries, files, routes, routeTree } = app;
       if (file === routeTree && routes.length) {
         return { code: "export const routeTree = {};", map: null };
       }
-      const imports = isStylesheet(id) ? filesInStylesheet(file) : [];
-      if (isScript(file)) {
-        // What a Web Worker imports, which Vite compiles apart.
-        if (/[?&](shared)?worker\b/.test(id)) imports.push(file);
-        const { named, opened } = pathsIn(code);
-        const found = opened.map((url) => (url ? routesAt(url, routes) : []));
-        // One that is not read, or that is of no route, can be any page.
-        const pages = found.every(({ length }) => length) ? found.flat() : routes;
-        for (const { files, layouts } of pages) imports.push(...files, ...layouts.map(nowhere));
-        if (!leadsNowhere(id)) {
-          const direct = isTestFile(file) ? (file: string) => file : nowhere;
-          for (const { files, layouts } of named.flatMap((name) => routesAt(name, routes))) {
-            imports.push(...files.map(direct), ...layouts.map(nowhere));
-          }
+      const imports: string[] = [];
+      const add = (pages: Route[], as = (file: string) => file) => {
+        for (const { files, layouts } of pages) {
+          // A route names itself.
+          if (!files.includes(file)) imports.push(...files.map(as), ...layouts.map(nowhere));
         }
-      }
+      };
+      // What a Web Worker imports, which Vite compiles apart.
+      if (/[?&](shared)?worker\b/.test(id)) imports.push(file);
+      const { named, opened } = pathsIn(code, isTestFile(file) || undefined);
+      add(opened.flatMap((url) => pagesAt(url, routes)));
+      if (isTestFile(file)) add(named.flatMap((path) => routesAt(path, routes)));
+      else if (!leadsNowhere(id))
+        add(
+          named.flatMap((path) => routesAt(path, routes)),
+          nowhere,
+        );
       if (isTestFile(file)) {
         for (const entry of entries) {
           const resolved = await this.resolve(entry, id);
@@ -126,15 +129,4 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
     },
   };
   return plugin;
-}
-
-const isStylesheet = (id: string) =>
-  fileOf(id).endsWith(".css") && path.isAbsolute(id) && !isDependency(id);
-
-/** What a stylesheet names by a path that is of a file: another one, a font, an image. */
-function filesInStylesheet(file: string): string[] {
-  const css = readFileSync(file, "utf8");
-  return [...css.matchAll(/url\(\s*["']?([^"')?#]+)|["']([^"'?#\n]+)/g)]
-    .map(([, url, string]) => path.resolve(path.dirname(file), url ?? string!))
-    .filter((file) => statSync(file, { throwIfNoEntry: false })?.isFile());
 }

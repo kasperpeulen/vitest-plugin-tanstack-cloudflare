@@ -12,37 +12,48 @@ export type Route = { path: string; files: string[]; layouts: string[] };
 type RouteNode = {
   fullPath: string;
   routePath?: string;
+  /** What it adds to the path of its parent: nothing of a `_layout` or a `(group)`. */
+  cleanedPath?: string;
+  /** Whether it is only a layout, which no URL is of. */
+  isNonPath?: boolean;
+  /** Whether it has no file of its own, as when it is only lazy. */
   isVirtual?: boolean;
   parent?: RouteNode;
 };
 type RoutePieces = Record<string, Record<string, RouteNode | undefined>>;
 
-/** The routes as TanStack's generator found them. */
-export function routesOf(nodes: RouteNode[], root: RouteNode, pieces: RoutePieces): Route[] {
-  const filesOf = (node: RouteNode) => [
-    // A lazy route without a file of its own is virtual.
-    ...(node.isVirtual ? [] : [node.fullPath]),
-    ...Object.values(pieces[node.routePath!] ?? {}).map((piece) => piece!.fullPath),
-  ];
-  return nodes.map((node) => {
-    const layouts = [];
-    for (let { parent } = node; parent; parent = parent.parent) layouts.push(...filesOf(parent));
-    return {
-      path: pathOf(node.routePath!),
-      files: filesOf(node).map(normalizePath),
-      layouts: [root.fullPath, ...layouts].map(normalizePath),
-    };
-  });
+/** The routes as TanStack's generator found them. With a `basepath`, `to` does not have it, and a URL does. */
+export function routesOf(
+  nodes: RouteNode[],
+  root: RouteNode,
+  pieces: RoutePieces,
+  basepath = "",
+): Route[] {
+  const filesOf = (node: RouteNode) =>
+    [
+      ...(node.isVirtual ? [] : [node]),
+      ...Object.values(pieces[node.routePath!] ?? {}).map((piece) => piece!),
+    ].map(({ fullPath }) => normalizePath(fullPath));
+  return nodes
+    .filter(({ isNonPath }) => !isNonPath)
+    .flatMap((node) => {
+      const layouts = filesOf(root);
+      let path = node.cleanedPath ?? "";
+      for (let { parent } = node; parent; parent = parent.parent) {
+        layouts.push(...filesOf(parent));
+        path = `${parent.cleanedPath ?? ""}${path}`;
+      }
+      const bases = segmentsOf(basepath).length ? ["", `${basepath}/`] : [""];
+      return bases.map((base) => ({
+        path: segmentsOf(base + path).join("/"),
+        files: filesOf(node),
+        layouts,
+      }));
+    });
 }
 
-/** Without what is only in the name of a file: `/_signed-in`, `/(shop)`, and the `_` of `/notes_`. */
-const pathOf = (routePath: string) =>
-  segmentsOf(routePath)
-    .filter((segment) => !/^(_.*|\(.*\))$/.test(segment))
-    .map((segment) => segment.replace(/_$/, ""))
-    .join("/");
-
-const segmentsOf = (path: string) => path.split("/").filter(Boolean);
+// TanStack takes a path in any case, unless a router says otherwise.
+const segmentsOf = (path: string) => path.toLowerCase().split("/").filter(Boolean);
 
 /** What an expression of a template literal is in a path. */
 const PLACEHOLDER = "\0";
@@ -52,13 +63,16 @@ const parameter = /\{?-?\$|\0/;
 export function routesAt(path: string, routes: Route[]): Route[] {
   const segments = segmentsOf(path.replace(/[?#].*$/, ""));
   const same = routes.filter((route) => route.path === segments.join("/"));
-  return same.length ? same : routes.filter((route) => matches(segmentsOf(route.path), segments));
+  // Only a layout: then a splat or an optional parameter in it can be of this path too.
+  const isLayout = ({ files }: Route) =>
+    routes.some(({ layouts }) => files.some((file) => layouts.includes(file)));
+  if (same.some((route) => !isLayout(route))) return same;
+  return routes.filter((route) => matches(segmentsOf(route.path), segments));
 }
 
 function matches([own, ...others]: string[], segments: string[]): boolean {
   if (own === undefined) return segments.length === 0;
-  // A splat takes the rest, and an optional parameter can be left out.
-  if (/^\{?\$\}?$/.test(own)) return true;
+  if (isSplat(own)) return true;
   if (own.startsWith("{-$") && matches(others, segments)) return true;
   const [segment, ...rest] = segments;
   if (segment === undefined) return false;
@@ -67,21 +81,35 @@ function matches([own, ...others]: string[], segments: string[]): boolean {
   );
 }
 
+const isSplat = (segment: string) => /^\{?\$\}?$/.test(segment);
+
+/** The pages that a URL opens. One that is not read, or that only the splat of the root takes, can be any. */
+export function pagesAt(url: string | undefined, routes: Route[]): Route[] {
+  const found = url ? routesAt(url, routes) : [];
+  return found.some(({ path }) => !isSplat(path)) ? found : routes;
+}
+
 /** The functions of this package that open a URL. */
 const opens = /^(renderServer|handleRequest)$/;
+
+/** From which only code of the tests imports. */
+const testingLibrary = "vitest-plugin-tanstack-cloudflare/test";
 
 /**
  * The paths that the code of a module has, and those of the URLs it opens:
  * `undefined` for one that is not a string or a template literal in the call.
  */
-export function pathsIn(code: string): { named: string[]; opened: (string | undefined)[] } {
+export function pathsIn(
+  code: string,
+  ofTests = code.includes(testingLibrary),
+): { named: string[]; opened: (string | undefined)[] } {
   const named: string[] = [];
   const opened: (string | undefined)[] = [];
   const read = new Set<number>();
   const add = (node: ESTree.Node) => {
     const path = pathIn(node);
-    // That one is mostly something else, as in `split("/")`.
-    if (path && path !== "/") named.push(path);
+    // In the app that one is mostly something else, as in `split("/")`.
+    if (path && (path !== "/" || ofTests)) named.push(path);
   };
   new Visitor({
     Literal: add,
@@ -94,13 +122,14 @@ export function pathsIn(code: string): { named: string[]; opened: (string | unde
     },
     CallExpression({ callee, arguments: [argument] }) {
       const name = callee.type === "MemberExpression" ? callee.property : callee;
-      if (!opens.test(nameOf(name))) return;
+      if (!ofTests || !opens.test(nameOf(name))) return;
       read.add(name.start);
-      opened.push(pathIn(nameOf(name) === "renderServer" ? urlOf(argument) : argument));
+      const url = pathIn(nameOf(name) === "renderServer" ? urlOf(argument) : argument, false);
+      opened.push(url);
     },
     // Passed on, or with another name: whoever calls it can open any URL.
     Identifier(node) {
-      if (opens.test(node.name) && !read.has(node.start)) opened.push(undefined);
+      if (ofTests && opens.test(node.name) && !read.has(node.start)) opened.push(undefined);
     },
   }).visit(parseAst(code));
   return { named, opened };
@@ -119,7 +148,8 @@ function urlOf(options: ESTree.Node | undefined): ESTree.Node | undefined {
   return url;
 }
 
-function pathIn(node: ESTree.Node | undefined): string | undefined {
+/** The path that a string or a template literal is. What comes before it can be an origin. */
+function pathIn(node: ESTree.Node | undefined, afterExpression = true): string | undefined {
   const text =
     node?.type === "Literal"
       ? node.value
@@ -127,7 +157,9 @@ function pathIn(node: ESTree.Node | undefined): string | undefined {
         ? node.quasis.map(({ value }) => value.cooked).join(PLACEHOLDER)
         : undefined;
   if (typeof text !== "string") return;
-  // Without the origin of a URL, also one in a variable.
-  const path = text.replace(/^(https?:\/\/[^/]*|\0)(?=\/)/, "");
+  const path = text.replace(
+    afterExpression ? /^(https?:\/\/[^/]*|\0)(?=\/)/ : /^https?:\/\/[^/]*/,
+    "",
+  );
   return path.startsWith("/") ? path : undefined;
 }

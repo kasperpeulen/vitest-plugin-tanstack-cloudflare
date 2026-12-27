@@ -33,21 +33,26 @@ export function watchTests(vitest: Vitest, project: TestProject, app: AppDirecto
   if (!finders) {
     findersOf.set(vitest.config, (finders = new Map()));
     const all = finders;
-    const read = async () => {
-      // What it knew stays, also when the server closes meanwhile.
-      await Promise.all([...all.values()].map((finder) => finder.read().catch(() => {})));
+    let reading: Promise<unknown> = Promise.resolve();
+    // One after the other. What they knew stays, also when the server closes meanwhile.
+    const read = () => {
+      reading = reading.then(() =>
+        Promise.all([...all.values()].map((finder) => finder.read().catch(() => {}))),
+      );
     };
     (vitest.config.watchTriggerPatterns ??= []).push({
       pattern: /^/,
       testsToRun(file) {
         const tests = testsOfAll(vitest, all, normalizePath(file));
-        void read();
+        read();
         return tests;
       },
     });
-    vitest.config.reporters.push({ onWatcherStart: () => void read() });
+    // Vitest does not ask for a file that is gone.
+    vitest.vite.watcher.on("unlink", read);
+    vitest.config.reporters.push({ onWatcherStart: read });
   }
-  finders.set(project, finderOf(project, app));
+  finders.set(project, finderOf(vitest, project, app));
 }
 
 function testsOfAll(vitest: Vitest, finders: Map<TestProject, Finder>, file: string) {
@@ -71,7 +76,11 @@ function testsOfAll(vitest: Vitest, finders: Map<TestProject, Finder>, file: str
 const environmentsOf = ({ vite }: TestProject): DevEnvironment[] =>
   Object.values(vite.environments);
 
-function finderOf(project: TestProject, { directories, modules }: AppDirectories): Finder {
+function finderOf(
+  vitest: Vitest,
+  project: TestProject,
+  { directories, modules }: AppDirectories,
+): Finder {
   const { client, ssr } = project.vite.environments as Record<string, DevEnvironment>;
   // What these import is of every test. Not the plugin's own, which imports the app.
   const setupFiles = project.config.setupFiles
@@ -80,8 +89,9 @@ function finderOf(project: TestProject, { directories, modules }: AppDirectories
   let testFiles: Set<string> | undefined;
   const isInDirectory = (file: string) =>
     directories.some((directory) => file.startsWith(`${normalizePath(directory)}/`));
-  // They can be outside of the root, which is all that Vite watches.
-  project.vite.watcher.add(directories).on("all", (_, file) => {
+  // They can be outside of the root, which is all that Vite watches. Only the server of Vitest
+  // itself does, and not those of its `projects`.
+  vitest.vite.watcher.add(directories).on("all", (_, file) => {
     if (!isInDirectory(normalizePath(file))) return;
     for (const id of modules) {
       const module = client!.moduleGraph.getModuleById(id);

@@ -126,19 +126,23 @@ Set it with `mode`, or with the environment variable `TANSTACK_CLOUDFLARE_MODE`,
 
 `vitest --changed`, `vitest related` and watch mode run the tests that a change can reach, in both modes. A test does not import the page it opens, so the plugin reads that off the code. A test file counts as importing:
 
-- **the pages it opens or names**: `renderServer({ url: "/notes" })`, `handleRequest("/api/notes")`, or any other string or template literal that is the path of a route. `` `/notes/${id}` `` is every route that it can be.
+- **the pages it opens or names**: `renderServer({ url: "/notes" })`, `handleRequest("/api/notes")`, or any other string or template literal that is the path of a route. `` `/notes/${id}` `` is every route that it can be, with one part of the path for `${id}`.
 - **the pages that those lead to**, in one step: with `<Link to="/notes/$id">`, `redirect({ to: "/sign-in" })`, `fetch("/api/notes")` or an `href`, in the code of the page or in what it imports, like a server function.
-- **what every page has**: the layouts around it, the router, the Worker, the migrations, `public/`, and the fonts and images in `src/`. A change of one of those runs every test.
+- **what those pages are in**: their layouts, the router and the Worker.
 
-So does everything that these import. A URL that is not in the call itself, like `renderServer({ url })`, can be any page, and a change of any route runs that test. So write the URL where you open the page.
+So does everything that these import. A change of a migration, of `public/`, or of a stylesheet, a font or an image in `src/` runs every test.
+
+A URL that is not in the call itself, like `renderServer({ url })`, can be any page, and a change of any route runs that test. So write the URL where you open the page.
 
 In [`examples/notes`](examples/notes), a change of the profile page runs 7 of the 22 test files, and one of the page that edits a note 8. A change of the list of notes, which almost every page links to, runs all.
 
 **It can miss a test, so have CI run all of them.** It does not see:
 
 - a page that a test only gets to in two steps or more, or through a link in a layout, like a menu. Of the 69 times that a test file of `examples/notes` gets to a page, it misses 6. Name the page in the test, as in `expect(location.pathname).toBe("/profile")`, and it counts;
-- a `to` that is not a path from the root, like `./edit`, or one that the code puts together;
+- a path that is not whole in the code of the app: a `to` like `./edit`, or one that the code puts together. And `/` only counts there as a `to`, `href` or `url`, as it is mostly something else;
+- a `basepath` that is not in `start.router` of the plugin's options, or another rewrite of the URL, if a route takes the URL as it is;
 - a route that no test opens, names, or gets to in one step. `--changed` then says "No affected test files found", and watch mode runs every test;
+- a stylesheet outside of `src/` that only one with Tailwind imports;
 - a new version of a package in the lockfile, or a file that is gone when no other file changed with it.
 
 Watch mode reads the code after its first run. A change before that, a second or so in a big app, runs every test. It does not make the route tree anew: for a new route, have `vite dev` running, or start Vitest again.

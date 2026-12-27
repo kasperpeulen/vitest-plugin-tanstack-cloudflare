@@ -1,56 +1,81 @@
+import path from "node:path";
 import { expect, test } from "vitest";
-import { pathsIn, routesAt, routesOf } from "../../src/plugin/route-lookup.ts";
+import { pagesAt, pathsIn, type Route, routesAt, routesOf } from "../../src/plugin/route-lookup.ts";
 
-const file = (routePath: string, parent?: object) => ({
-  fullPath: `/app${routePath}.tsx`,
+// As TanStack's generator has them.
+const node = (name: string, routePath: string, cleanedPath: string, more: object = {}) => ({
+  fullPath: `/app/${name}.tsx`,
   routePath,
-  ...(parent && { parent: parent as { fullPath: string } }),
+  cleanedPath,
+  ...more,
 });
-
-const signedIn = file("/_signed-in");
-const routes = routesOf(
-  [
-    file("/"),
-    signedIn,
-    file("/_signed-in/notes/", signedIn),
-    file("/notes/new"),
-    file("/notes/$id"),
-    file("/notes_/$id/edit"),
-    file("/(shop)/{-$locale}/cart"),
-    file("/files/$"),
-    { ...file("/lazy"), isVirtual: true },
-  ],
-  file("/__root"),
-  { "/lazy": { lazy: { fullPath: "/app/lazy.lazy.tsx" } } },
-);
-const at = (path: string) => routesAt(path, routes).flatMap(({ files }) => files);
+const root = { fullPath: "/app/__root.tsx", routePath: "/__root" };
+const signedIn = node("_signed-in", "/_signed-in", "", { isNonPath: true });
+const files = node("files", "/files", "/files");
+const nodes = [
+  node("index", "/", "/"),
+  signedIn,
+  node("_signed-in.notes.index", "/_signed-in/notes/", "/notes/", { parent: signedIn }),
+  node("notes.new", "/notes/new", "/notes/new"),
+  node("notes.$id", "/notes/$id", "/notes/$id"),
+  node("notes_.$id.edit", "/notes_/$id/edit", "/notes/$id/edit"),
+  node("(shop).{-$locale}.cart", "/(shop)/{-$locale}/cart", "/{-$locale}/cart"),
+  files,
+  node("files.$", "/files/$", "/$", { parent: files }),
+  node("[_]internal", "/_internal", "/_internal"),
+  node("lazy.lazy", "/lazy", "/lazy", { isVirtual: true }),
+];
+const pieces = {
+  "/__root": { lazy: { fullPath: "/app/__root.lazy.tsx" } },
+  "/lazy": { lazy: { fullPath: "/app/lazy.lazy.tsx" } },
+};
+const routes = routesOf(nodes, root, pieces);
+const namesOf = (found: Route[]) =>
+  found.flatMap(({ files }) => files.map((file) => path.basename(file, ".tsx")));
+const at = (url: string) => namesOf(routesAt(url, routes));
 
 test("a route has its files, and those of the layouts around it", () => {
   expect(routesAt("/notes", routes)).toEqual([
     {
       path: "notes",
-      files: ["/app/_signed-in/notes/.tsx"],
-      layouts: ["/app/__root.tsx", "/app/_signed-in.tsx"],
+      files: ["/app/_signed-in.notes.index.tsx"],
+      layouts: ["/app/__root.tsx", "/app/__root.lazy.tsx", "/app/_signed-in.tsx"],
     },
   ]);
-  expect(at("/lazy")).toEqual(["/app/lazy.lazy.tsx"]);
+  expect(at("/lazy")).toEqual(["lazy.lazy"]);
 });
 
 test.each([
-  ["/", ["/app/.tsx", "/app/_signed-in.tsx"]],
-  ["/notes/?q=milk#first", ["/app/_signed-in/notes/.tsx"]],
-  ["/notes/new", ["/app/notes/new.tsx"]],
-  ["/notes/1", ["/app/notes/$id.tsx"]],
+  ["/", ["index"]],
+  ["/notes/?q=milk#first", ["_signed-in.notes.index"]],
+  ["/Notes/New", ["notes.new"]],
+  ["/notes/1", ["notes.$id"]],
   // As `to` has it.
-  ["/notes/$id/edit", ["/app/notes_/$id/edit.tsx"]],
-  // As a template literal, which can be `/files/cart` too.
-  ["/files/\0", ["/app/(shop)/{-$locale}/cart.tsx", "/app/files/$.tsx"]],
-  ["/cart", ["/app/(shop)/{-$locale}/cart.tsx"]],
-  ["/nl/cart", ["/app/(shop)/{-$locale}/cart.tsx"]],
-  ["/files/a/b.txt", ["/app/files/$.tsx"]],
+  ["/notes/$id/edit", ["notes_.$id.edit"]],
+  // As a template literal, which can be `/notes/cart` too.
+  ["/notes/\0", ["notes.new", "notes.$id", "(shop).{-$locale}.cart"]],
+  ["/cart", ["(shop).{-$locale}.cart"]],
+  ["/nl/cart", ["(shop).{-$locale}.cart"]],
+  // Of the layout, and of the splat in it.
+  ["/files", ["files", "files.$"]],
+  ["/files/a/b.txt", ["files.$"]],
+  ["/_internal", ["[_]internal"]],
   ["/nothing", []],
-])("%j is %j", (path, files) => {
-  expect(at(path)).toEqual(files);
+])("%j is %j", (url, names) => {
+  expect(at(url)).toEqual(names);
+});
+
+test("a URL that is not read, or that only the splat of the root takes, can be any page", () => {
+  const all = routesOf([...nodes, node("$", "/$", "/$")], root, pieces);
+  expect(namesOf(pagesAt("/notes/new", all))).toEqual(["notes.new"]);
+  for (const url of [undefined, "/nl/notes/new"]) expect(pagesAt(url, all)).toEqual(all);
+});
+
+test("a URL has the basepath, and `to` does not", () => {
+  const based = routesOf([...nodes, node("$slug", "/$slug", "/$slug")], root, pieces, "/app");
+  expect(namesOf(pagesAt("/app/notes/new", based))).toEqual(["notes.new"]);
+  expect(namesOf(pagesAt("/app", based))).toEqual(["index"]);
+  expect(namesOf(routesAt("/notes/new", based))).toEqual(["notes.new"]);
 });
 
 test("reads the paths that code names", () => {
@@ -65,6 +90,15 @@ test("reads the paths that code names", () => {
   `);
   expect(named).toEqual(["/notes/$id", "/", "/api/notes/\0?full=1", "/docs"]);
   expect(opened).toEqual([]);
+  // In a test that one is a page.
+  expect(pathsIn('expect(location.pathname).toBe("/")', true).named).toEqual(["/"]);
+});
+
+test("a function of the app can have the name of one that opens a URL", () => {
+  const code = "const handleRequest = (request) => handler(request); handleRequest(request);";
+  expect(pathsIn(code).opened).toEqual([]);
+  const library = 'import { handleRequest } from "vitest-plugin-tanstack-cloudflare/test";';
+  expect(pathsIn(`${library} handleRequest(request);`).opened).toEqual([undefined]);
 });
 
 test.each([
@@ -74,6 +108,8 @@ test.each([
   ["renderServer({ url })", [undefined]],
   ['renderServer({ url: "/notes", ...options })', [undefined]],
   ["renderServer(options)", [undefined]],
+  // Not an origin, or not for sure.
+  ["renderServer({ url: `${note}/edit` })", [undefined]],
   ['handleRequest("/notes/" + id)', [undefined]],
   // Whoever gets it can open anything.
   ["export const open = renderServer", [undefined]],
@@ -81,5 +117,5 @@ test.each([
   ['import { renderServer as open } from "x"', [undefined]],
   ['import { renderServer } from "x"', []],
 ])("%s opens %j", (code, urls) => {
-  expect(pathsIn(code).opened).toEqual(urls);
+  expect(pathsIn(code, true).opened).toEqual(urls);
 });
