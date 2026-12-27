@@ -33,11 +33,9 @@ The 500 tests of [`examples/notes`](examples/notes), an app with accounts and no
 | ---------------------------------------------- | --------: | -------: | --------------: |
 | Fast mode                                      | **5.3 s** |    11 ms |          12.4 s |
 | Fidelity mode, with SSR and hydration          | **6.1 s** |    12 ms |          13.9 s |
-| Fast mode, and 1000 screenshots                |    10.0 s |    20 ms |                 |
-| Fidelity mode, and 1000 screenshots            |    10.4 s |    21 ms |                 |
 | Playwright, with the built Worker in `workerd` |    58.2 s |   116 ms |                 |
 
-Medians of five rounds, in which each took its turn. The slowest and the fastest run of a row are at most 12% apart. All have 8 workers, half of the threads. The time per test is the total divided by 500: with one worker, a test takes 25 ms in fast mode.
+Medians of five rounds, in which each took its turn. The slowest and the fastest run of a row are at most 12% apart. All have 8 workers, half of the threads. The time per test is the total divided by 500: with one worker, a test takes 25 ms in fast mode. With 1000 [screenshots](#screenshots), fast mode took 18 s with 4 workers, in one run on a busier computer.
 
 The [tests of Playwright](examples/notes/tests/playwright) do the same, one for one. They share one Worker and one database, so each signs up people of its own.
 
@@ -146,7 +144,7 @@ export default mergeConfig(config, {
 
 Now every test that passes also compares the page it leaves open with two references: a phone of 390 pixels wide and a laptop of 1366. Write the references with `vitest run -c vitest.vrt.config.ts -u`.
 
-All tabs share one Chromium, which draws their captures one after the other. So more than about four tabs take more memory and CPU, and hardly any less time.
+All tabs share one Chromium, so more than about four tabs take more memory and CPU, and hardly any less time.
 
 One pixel that differs fails the test, and that works because every machine renders the same ones:
 
@@ -167,15 +165,7 @@ Keep the references in [Git LFS](https://git-lfs.com), with this in `.gitattribu
 **/__screenshots__/**/*.png filter=lfs diff=lfs merge=lfs -text
 ```
 
-The [CI of this repository](.github/workflows/ci.yml) keeps the LFS objects in a cache, so a run only downloads new ones. Its first step starts the `docker pull` of the image in the background, so the download overlaps with the checkout and the install: do the same in yours. It compares 1000 screenshots on a [Ubicloud](https://www.ubicloud.com) runner with references that were made on another computer. What that takes, in fast mode with a tab per core:
-
-| Runner                | The tests | The whole job | Per million screenshots |
-| --------------------- | --------: | ------------: | ----------------------: |
-| `ubicloud-standard-4` |      26 s |          86 s |                   $3.60 |
-| `ubicloud-premium-4`  |      24 s |          70 s |                   $4.70 |
-| `ubicloud-premium-8`  |      12 s |          65 s |                   $8.70 |
-
-About 40 seconds of the job go to Docker, which downloads the image of Chromium, so a faster runner costs more than it saves. The table is from before the pull started with the job, which takes about 10 seconds off. The jobs are two or three runs each, and differ up to 20 seconds. The price is that of the seconds of the whole job at [Ubicloud's rates](https://www.ubicloud.com/docs/about/pricing) of December 2026, $0.0025, $0.004 and $0.008 per minute. Ubicloud bills by the minute: if it rounds each of these jobs up to two, that is $5, $8 and $16.
+The [CI of this repository](.github/workflows/ci.yml) keeps the LFS objects in a cache, so a run only downloads new ones. Its first step starts the `docker pull` of the image in the background, so the download overlaps with the checkout and the install: do the same in yours. It compares 1000 screenshots on a [Ubicloud](https://www.ubicloud.com) runner with references that were made on another computer. The whole job took 76 seconds on `ubicloud-standard-4`, in fast mode with four tabs.
 
 ## Without Vitest, and as a static build
 
