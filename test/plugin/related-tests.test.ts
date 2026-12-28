@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
@@ -235,6 +235,30 @@ describe("of a copy of that app", () => {
     expect(none).toEqual([]);
     expect(people).toEqual(["any", "people"]);
     expect(all).toHaveLength(5);
+  });
+
+  test("a change of a screenshot finds its test", async () => {
+    const directory = "tests/__screenshots__/people.test.ts";
+    mkdirSync(path.join(copy, directory), { recursive: true });
+    write({ [`${directory}/people-mobile.png`]: "", [`${directory}/people-desktop.png`]: "" });
+    for (const _ of ["cold", "warm"]) {
+      expect(await find(`../${directory}/people-mobile.png`)).toEqual([["people"]]);
+    }
+  });
+
+  test("data that a Worker imports is of the tests that reach it", async () => {
+    const names = ["model.bin", "mail.html", "words.txt", "all.sql"];
+    writeFileSync(path.join(copy, "tests/model.bin"), Buffer.from("00ff80081a", "hex"));
+    write({
+      "tests/mail.html": "<p>Hello</p>\n",
+      "tests/words.txt": "It's a text\n",
+      "tests/all.sql": "select * from notes;\n",
+      "app/src/routes/people.tsx":
+        `export const files = [${names.map((name) => `() => import("../../../tests/${name}")`).join()}];\n` +
+        readFileSync(path.join(app, "src/routes/people.tsx"), "utf8"),
+    });
+    const found = await find("component.html", ...names.map((name) => `../tests/${name}`));
+    expect(found).toEqual([[], ...names.map(() => ["any", "people"])]);
   });
 
   test("a helper opens the page that a test names, and only a test that names none has all of its paths", async () => {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { normalizePath, type Plugin, type ResolvedConfig } from "vite";
 import type {} from "vitest/config";
@@ -54,7 +54,22 @@ const nowhere = (id: string) =>
   leadsNowhere(id) ? id : `${id}${id.includes("?") ? "&" : "?"}${NOWHERE}`;
 
 const isDependency = (file: string) => file.includes("/node_modules/") || file.startsWith(own);
-const isScript = (file: string) => /\.[cm]?[jt]sx?$/.test(file);
+export const isScript = (file: string) => /\.[cm]?[jt]sx?$/.test(file);
+// What a Worker imports as bytes or text:
+// https://developers.cloudflare.com/workers/vite-plugin/reference/non-javascript-modules/
+// Not a `.wasm`: for a browser that is a module, with imports of its own.
+const isData = (id: string) => /\.(bin|html|sql|txt|wasm\?module)$/.test(id);
+
+/** The files in `directory`, and in those in there. */
+export function filesIn(directory: string): string[] {
+  if (!existsSync(directory)) return [];
+  return (
+    readdirSync(directory, { recursive: true })
+      .map((file) => path.join(directory, String(file)))
+      // Not the directories: the app can have a page at the same path.
+      .filter((file) => statSync(file, { throwIfNoEntry: false })?.isFile())
+  );
+}
 
 /** Has `vitest --changed`, `vitest related` and watch mode find the tests of a change of the app. */
 export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
@@ -106,9 +121,12 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
     },
     load: {
       order: "pre",
-      // Tailwind watches every file that it finds a class in, so each of them
-      // would be of its stylesheet, and that one is of every page.
       handler(id) {
+        // Vite cannot read them as code, and Vitest counts what fails as changed: every test that
+        // reaches one would run for any change.
+        if (isData(id)) return "";
+        // Tailwind watches every file that it finds a class in, so each of them
+        // would be of its stylesheet, and that one is of every page.
         const file = fileOf(id);
         if (!app || !/\.(css|pcss|postcss)$/.test(file) || !path.isAbsolute(file)) return;
         if (isDependency(file) || !existsSync(file)) return;
@@ -154,6 +172,9 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
         }
         // A test next to the code it tests is not of the app.
         for (const file of files) if (!isTestFile(normalizePath(file))) this.addWatchFile(file);
+        // Its references, for a change of one without a change of the page.
+        const screenshots = path.join(path.dirname(file), "__screenshots__", path.basename(file));
+        for (const image of filesIn(screenshots)) this.addWatchFile(image);
       }
       if (!imports.length) return;
       const lines = [...new Set(imports)].map((id) => `import(${JSON.stringify(id)})`);

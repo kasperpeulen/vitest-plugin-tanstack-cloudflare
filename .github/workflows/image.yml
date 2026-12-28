@@ -1,0 +1,31 @@
+name: Image
+
+# Publishes the browser of the screenshots, from the branch of a pull request: that has to have the
+# digest. Not again on `main`: a new build has another digest, which nobody uses. Never delete one
+# without a tag from ghcr.io: a project can still pull it by its digest.
+on:
+  push:
+    branches-ignore: [main]
+    paths: [docker/**]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: Chromium, on ghcr.io
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+      # The references are of amd64: see src/vrt/browser.ts.
+      - run: |
+          version=$(sed -n 's/^ARG PLAYWRIGHT_VERSION=//p' docker/Dockerfile)
+          image="ghcr.io/$GITHUB_REPOSITORY/chromium:$version"
+          docker build --platform linux/amd64 --tag "$image" docker
+          docker push "$image"
+          docker inspect --format '{{index .RepoDigests 0}}' "$image" >> "$GITHUB_STEP_SUMMARY"

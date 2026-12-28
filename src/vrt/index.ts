@@ -11,7 +11,7 @@ const local = (file: string) => fileURLToPath(new URL(`./${file}.${extension}`, 
 /**
  * Compares the page that a test leaves open with its screenshots, on a phone
  * and on a laptop, to the pixel. For after `tanstackCloudflare()` in the
- * `plugins`. Chromium runs in Playwright's image, in Docker, so that every
+ * `plugins`. Chromium runs in Docker, always in the same image, so that every
  * machine captures the same.
  */
 export function screenshots(): Plugin {

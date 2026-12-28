@@ -130,7 +130,7 @@ Set it with `mode`, or with the environment variable `TANSTACK_CLOUDFLARE_MODE`,
 - **the pages that those lead to**, in one step: with `<Link to="/notes/$id">`, `redirect({ to: "/sign-in" })`, `fetch("/api/notes")` or an `href`, in the code of the page or in what it imports, like a server function.
 - **what those pages are in**: their layouts, the router and the Worker.
 
-And everything that these import. A change of a migration, of `public/`, or of a stylesheet, a font or an image in `src/` runs every test.
+And everything that these import. A change of a migration, of `public/`, or of a file in `src/` that is not a script, like a stylesheet, an image or a `.bin`, runs every test. A change of a screenshot runs the test file that it is of.
 
 So does everything a test file imports. But of the pages that a helper names, only the ones it opens itself count, as in `renderServer({ url: "/sign-in" })`. A URL that it gets, as in `open("/notes")`, is one that the test names.
 
@@ -146,6 +146,7 @@ In [`examples/notes`](examples/notes), a change of the profile page runs 7 of th
 - a URL that a test file has from elsewhere or puts together, if it names another page or opens it with a helper;
 - a `basepath` that is not in `start.router` of the plugin's options, or another rewrite of the URL, if the test file names another page or opens it with a helper, or a route takes the URL as it is;
 - a route that no test opens, names, or gets to in one step. `--changed` then says "No affected test files found", and watch mode runs every test;
+- a file outside of `src/` and `public/` that no code imports, like one that a Vite plugin of yours reads: add it to `forceRerunTriggers`;
 - a stylesheet, a font or an image outside of `src/` and `public/` that only a stylesheet has;
 - a new version of a package in the lockfile, or a file that is gone when no other file changed with it.
 
@@ -171,7 +172,7 @@ All tabs share one Chromium, so more than about four tabs take more memory and C
 
 One pixel that differs fails the test, and that works because every machine renders the same ones:
 
-- Chromium runs in Playwright's `linux/amd64` image, one for each run, pinned by its digest. The first run starts the container, and it stays up for the next. You need Docker, `playwright` 1.66.0 like the image, and on a Mac [host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop) on. The container gets a copy of your `playwright-core`, so with Yarn Plug'n'Play, run `yarn unplug playwright-core -R`.
+- Chromium runs in a `linux/amd64` [image](docker/Dockerfile), one for each run, pinned by its digest. It has the Chromium and the fonts of Playwright's own image, and none of its other browsers: a download of 350 MB and not 999 MB. The first run starts the container, and it stays up for the next. You need Docker, `playwright` 1.66.0 like the image, and on a Mac [host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop) on. The container gets a copy of your `playwright-core`, so with Yarn Plug'n'Play, run `yarn unplug playwright-core -R`.
 - Flags of Chromium turn off what depends on the CPU or on the frame before.
 - A capture waits for fonts, images and the page's own reaction to its size, and for nothing else. So end a test with an assertion on what the page shows, and not on its URL.
 - A page that a test opens renders once all fonts of its CSS have loaded. So what measures its text measures the same font in any order of the tests. A font that takes more than 5 seconds fails the test. This is not for a page that the test goes to from there, with CSS of its own. And `font-display: optional` becomes `swap`: otherwise a font only shows if it is there within 100 ms.
