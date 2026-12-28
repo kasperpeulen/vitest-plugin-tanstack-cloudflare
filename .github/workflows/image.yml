@@ -1,0 +1,32 @@
+name: Image
+
+# Publishes the browser of the screenshots. On any branch, as a pull request needs its digest: what
+# is out there stays, since everyone pulls it by digest.
+on:
+  push:
+    paths: [docker/**, .github/workflows/image.yml]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  publish:
+    name: Chromium, on ghcr.io
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+      # The references are of amd64: see src/vrt/browser.ts.
+      - run: |
+          version=$(sed -n 's/^ARG PLAYWRIGHT_VERSION=//p' docker/Dockerfile)
+          image="ghcr.io/$GITHUB_REPOSITORY/chromium:$version"
+          docker build --platform linux/amd64 --tag "$image" docker
+          docker push "$image"
+          docker inspect --format '{{index .RepoDigests 0}}' "$image" >> "$GITHUB_STEP_SUMMARY"
