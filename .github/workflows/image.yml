@@ -1,7 +1,8 @@
 name: Image
 
 # Publishes the browser of the screenshots, from the branch of a pull request: that has to have the
-# digest. Not again on `main`: a new build has another digest, which nobody uses.
+# digest. Not again on `main`: a new build has another digest, which nobody uses. Never delete one
+# without a tag from ghcr.io: a project can still pull it by its digest.
 on:
   push:
     branches-ignore: [main]
@@ -10,9 +11,6 @@ on:
 permissions:
   contents: read
   packages: write
-
-concurrency:
-  group: ${{ github.workflow }}
 
 jobs:
   publish:

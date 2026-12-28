@@ -20,7 +20,7 @@ import { corePlugins } from "./core.ts";
 import { bundledRouter } from "./dependencies.ts";
 import { elementRequests } from "./element-requests.ts";
 import { resolveSpeedFeatures, type ModeOptions } from "./mode.ts";
-import { isModule, relatedTests } from "./related-tests.ts";
+import { filesIn, isScript, relatedTests } from "./related-tests.ts";
 import { type Route, routesOf } from "./route-lookup.ts";
 import { staticBuild, type StaticBuild } from "./static-build.ts";
 
@@ -116,7 +116,7 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
         // A global setup can still have to make them.
         ...migrationsOf(options, root).filter(existsSync).flatMap(migrationFiles),
         // Stylesheets, with their fonts and images. The imports show the rest.
-        ...filesIn(path.resolve(root, sourcesOf(options))).filter((file) => !isModule(file)),
+        ...filesIn(path.resolve(root, sourcesOf(options))).filter((file) => !isScript(file)),
         ...filesIn(publicDir),
       ],
       directories: [...migrationsOf(options, root), ...(publicDir ? [publicDir] : [])],
@@ -322,17 +322,6 @@ function migrationFiles(directory: string): string[] {
         .filter((name) => name === "migration.sql")
         .map((name) => path.join(file, name));
     });
-}
-
-/** The files in `directory`, and in those in there. */
-function filesIn(directory: string): string[] {
-  if (!existsSync(directory)) return [];
-  return (
-    readdirSync(directory, { recursive: true })
-      .map((file) => path.join(directory, String(file)))
-      // Not the directories: the app can have a page at the same path.
-      .filter((file) => statSync(file, { throwIfNoEntry: false })?.isFile())
-  );
 }
 
 function filesModule(
