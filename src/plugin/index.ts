@@ -20,7 +20,7 @@ import { corePlugins } from "./core.ts";
 import { bundledRouter } from "./dependencies.ts";
 import { elementRequests } from "./element-requests.ts";
 import { resolveSpeedFeatures, type ModeOptions } from "./mode.ts";
-import { relatedTests } from "./related-tests.ts";
+import { isModule, relatedTests } from "./related-tests.ts";
 import { type Route, routesOf } from "./route-lookup.ts";
 import { staticBuild, type StaticBuild } from "./static-build.ts";
 
@@ -116,9 +116,7 @@ export function tanstackCloudflare(options: Options = {}): PluginOption {
         // A global setup can still have to make them.
         ...migrationsOf(options, root).filter(existsSync).flatMap(migrationFiles),
         // Stylesheets, with their fonts and images. The imports show the rest.
-        ...filesIn(path.resolve(root, sourcesOf(options))).filter(
-          (file) => !/\.[cm]?[jt]sx?$/.test(file),
-        ),
+        ...filesIn(path.resolve(root, sourcesOf(options))).filter((file) => !isModule(file)),
         ...filesIn(publicDir),
       ],
       directories: [...migrationsOf(options, root), ...(publicDir ? [publicDir] : [])],

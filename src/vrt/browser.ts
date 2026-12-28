@@ -4,14 +4,15 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-// The browser of the screenshots: Chromium in Playwright's own image, in
-// Docker. Vitest's global setup starts it, and it stays up for the next run.
-// After test/vrt-browser.ts of mealdrop-lfs.
+// The browser of the screenshots: Chromium in Docker, in the image of
+// docker/Dockerfile. Vitest's global setup starts it, and it stays up for the
+// next run. After test/vrt-browser.ts of mealdrop-lfs.
 
 // By digest: the same Chromium, fonts and libraries for as long as it stays.
 // .github/workflows/ci.yml pulls it too.
 const version = "1.66.0";
-const image = `mcr.microsoft.com/playwright:v${version}-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe`;
+const image =
+  "ghcr.io/kasperpeulen/vitest-plugin-tanstack-cloudflare/chromium:1.66.0@sha256:e65c54a18131859063aeb3f8a053a6769c18b18693045d95f3ebd0f027faf9a3";
 const container = `vrt-chromium-${version}`;
 const port = 47166;
 

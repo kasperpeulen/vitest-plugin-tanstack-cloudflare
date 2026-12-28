@@ -1,10 +1,11 @@
 name: Image
 
-# Publishes the browser of the screenshots. On any branch, as a pull request needs its digest: what
-# is out there stays, since everyone pulls it by digest.
+# Publishes the browser of the screenshots, from the branch of a pull request: that has to have the
+# digest. Not again on `main`: a new build has another digest, which nobody uses.
 on:
   push:
-    paths: [docker/**, .github/workflows/image.yml]
+    branches-ignore: [main]
+    paths: [docker/**]
 
 permissions:
   contents: read

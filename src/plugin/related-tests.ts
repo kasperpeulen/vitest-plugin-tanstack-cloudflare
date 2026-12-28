@@ -55,9 +55,11 @@ const nowhere = (id: string) =>
 
 const isDependency = (file: string) => file.includes("/node_modules/") || file.startsWith(own);
 const isScript = (file: string) => /\.[cm]?[jt]sx?$/.test(file);
-// The modules of a Worker that are data, as bytes or text:
+// What a Worker imports as bytes or text:
 // https://developers.cloudflare.com/workers/vite-plugin/reference/non-javascript-modules/
 const isData = (id: string) => /\.(bin|html|sql|txt|wasm(\?module)?)$/.test(id);
+/** Whether only a module can have it, so that the imports show which tests a change is of. */
+export const isModule = (file: string) => isScript(file) || isData(file);
 
 /** Has `vitest --changed`, `vitest related` and watch mode find the tests of a change of the app. */
 export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {

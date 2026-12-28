@@ -241,17 +241,17 @@ describe("of a copy of that app", () => {
     // The WebAssembly wants a function of its host, which Vite would look for.
     const names = ["model.bin", "run.wasm", "mail.html", "words.txt", "all.sql"];
     const wasm = "0061736d010000000104016000000207010161016200000000";
-    writeFileSync(path.join(copy, "tests/model.bin"), Buffer.from("00ff80081a", "hex"));
-    writeFileSync(path.join(copy, "tests/run.wasm"), Buffer.from(wasm, "hex"));
+    writeFileSync(path.join(app, "src/model.bin"), Buffer.from("00ff80081a", "hex"));
+    writeFileSync(path.join(app, "src/run.wasm"), Buffer.from(wasm, "hex"));
     write({
-      "tests/mail.html": "<p>Hello</p>\n",
-      "tests/words.txt": "It's a text\n",
-      "tests/all.sql": "select * from notes;\n",
+      "app/src/mail.html": "<p>Hello</p>\n",
+      "app/src/words.txt": "It's a text\n",
+      "app/src/all.sql": "select * from notes;\n",
       "app/src/routes/people.tsx":
-        `export const files = [${names.map((name) => `() => import("../../../tests/${name}")`).join()}];\n` +
+        `export const files = [${names.map((name) => `() => import("../${name}")`).join()}];\n` +
         readFileSync(path.join(app, "src/routes/people.tsx"), "utf8"),
     });
-    const found = await find("component.html", ...names.map((name) => `../tests/${name}`));
+    const found = await find("component.html", ...names.map((name) => `src/${name}`));
     expect(found).toEqual([[], ...names.map(() => ["any", "people"])]);
   });
 

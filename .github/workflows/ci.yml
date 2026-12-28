@@ -67,7 +67,7 @@ jobs:
       # The image of src/vrt/browser.ts, while the steps before the tests run.
       - run: docker pull --quiet --platform linux/amd64 "$IMAGE" > /dev/null 2>&1 &
         env:
-          IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+          IMAGE: ghcr.io/kasperpeulen/vitest-plugin-tanstack-cloudflare/chromium:1.66.0@sha256:e65c54a18131859063aeb3f8a053a6769c18b18693045d95f3ebd0f027faf9a3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The images of Git LFS from the cache, so a run downloads only new ones.
       - run: git lfs ls-files --long | cut -d' ' -f1 | sort > .git/lfs-ids
