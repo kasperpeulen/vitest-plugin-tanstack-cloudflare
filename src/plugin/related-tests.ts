@@ -55,6 +55,9 @@ const nowhere = (id: string) =>
 
 const isDependency = (file: string) => file.includes("/node_modules/") || file.startsWith(own);
 const isScript = (file: string) => /\.[cm]?[jt]sx?$/.test(file);
+// The modules of a Worker that are data, as bytes or text:
+// https://developers.cloudflare.com/workers/vite-plugin/reference/non-javascript-modules/
+const isData = (id: string) => /\.(bin|html|sql|txt|wasm(\?module)?)$/.test(id);
 
 /** Has `vitest --changed`, `vitest related` and watch mode find the tests of a change of the app. */
 export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
@@ -106,9 +109,12 @@ export function relatedTests(appOf: (config: ResolvedConfig) => App): Plugin {
     },
     load: {
       order: "pre",
-      // Tailwind watches every file that it finds a class in, so each of them
-      // would be of its stylesheet, and that one is of every page.
       handler(id) {
+        // Vite cannot read them as code, and Vitest counts what fails as changed: every test that
+        // reaches one would run for any change.
+        if (isData(id)) return "";
+        // Tailwind watches every file that it finds a class in, so each of them
+        // would be of its stylesheet, and that one is of every page.
         const file = fileOf(id);
         if (!app || !/\.(css|pcss|postcss)$/.test(file) || !path.isAbsolute(file)) return;
         if (isDependency(file) || !existsSync(file)) return;

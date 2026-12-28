@@ -130,7 +130,7 @@ Set it with `mode`, or with the environment variable `TANSTACK_CLOUDFLARE_MODE`,
 - **the pages that those lead to**, in one step: with `<Link to="/notes/$id">`, `redirect({ to: "/sign-in" })`, `fetch("/api/notes")` or an `href`, in the code of the page or in what it imports, like a server function.
 - **what those pages are in**: their layouts, the router and the Worker.
 
-And everything that these import. A change of a migration, of `public/`, or of a stylesheet, a font or an image in `src/` runs every test.
+And everything that these import. A change of a migration, of `public/`, or of a file in `src/` that is not a script, like a stylesheet or a font, runs every test.
 
 So does everything a test file imports. But of the pages that a helper names, only the ones it opens itself count, as in `renderServer({ url: "/sign-in" })`. A URL that it gets, as in `open("/notes")`, is one that the test names.
 
