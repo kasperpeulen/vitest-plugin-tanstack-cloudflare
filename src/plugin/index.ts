@@ -71,6 +71,7 @@ const startPackages = [
   "@tanstack/start-storage-context",
   "node:async_hooks",
   "async_hooks",
+  "node:buffer",
   "node:stream",
   "cloudflare:workers",
   "cloudflare:workflows",
@@ -173,6 +174,7 @@ function page(options: Options, environments: Environments, build: StaticBuild):
         async_hooks: asyncHooks,
         "cloudflare:workers": local("cloudflare/workers"),
         "cloudflare:workflows": local("cloudflare/workflows"),
+        "node:buffer": local("page/node-buffer"),
         // TanStack's renderer imports it for Node.js, and does not use it here.
         "node:stream": local("page/node-stream"),
       };
