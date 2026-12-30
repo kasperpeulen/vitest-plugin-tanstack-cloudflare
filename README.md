@@ -168,6 +168,20 @@ export default mergeConfig(config, {
 
 Now every test that passes also compares the page it leaves open with two references: a phone of 390 pixels wide and a laptop of 1366. Write the references with `vitest run -c vitest.vrt.config.ts -u`.
 
+When a test checks one part of a long page, like a dialog or a form error, compare only that part:
+
+```ts
+import { page, renderServer, screenshotOf } from "vitest-plugin-tanstack-cloudflare/test";
+
+test("a wrong password says so", async () => {
+  await renderServer({ url: "/sign-in" });
+  // …
+  screenshotOf(page.getByRole("form", { name: "Sign in" }));
+});
+```
+
+That is faster than capturing the whole page, and changes elsewhere on the page rarely fail the test: only what shows behind the edge or the round corners of the part still counts. `screenshotOf` takes a locator or a function that returns an element, and looks it up after the test for each screenshot. Without `screenshots()` it does nothing, so the test also runs in your other config.
+
 All tabs share one Chromium, so more than about four tabs take more memory and CPU, and hardly any less time.
 
 One pixel that differs fails the test, and that works because every machine renders the same ones:

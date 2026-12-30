@@ -1,4 +1,5 @@
 import "./platform.ts";
+import type { Locator } from "@kasperpeulen/dom-locators";
 import { backgroundWork, resetBindings } from "../cloudflare/workers.ts";
 import { sendRequest } from "./app-requests.ts";
 import { closeContext, openContext, replaceContext } from "./browser-context.ts";
@@ -81,10 +82,21 @@ export async function newBrowserContext(): Promise<void> {
   replaceContext();
 }
 
+/**
+ * The screenshots after this test show only this part of the page it leaves
+ * open, on each viewport. For a test of one thing on a long page. A function is
+ * for a part that no locator finds. Both look when the screenshot is made, so
+ * the page may still render again. Without `screenshots()` it does nothing.
+ */
+export function screenshotOf(part: Locator | (() => Element)): void {
+  registry.screenshotOf = typeof part === "function" ? part : () => part.element();
+}
+
 /** What the plugin does after every test: leaves the page and the browser context, and resets the bindings. */
 export async function cleanup(): Promise<void> {
   await leavePage();
   await backgroundWork();
   closeContext();
   resetBindings();
+  registry.screenshotOf = undefined;
 }

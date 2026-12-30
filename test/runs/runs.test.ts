@@ -61,6 +61,27 @@ test.each(["fast", "fidelity"] as const)(
   },
 );
 
+test("a screenshot of a part has its size, whatever is around it", async () => {
+  const directory = file("parts/__screenshots__");
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const { code, output } = await run("parts", "-u");
+  expect(output).toMatch(/Tests +6 passed/);
+  expect(code).toBe(0);
+  const size = async (name: string) => {
+    const png = await readFile(`${directory}/parts.test.ts/${name}.png`);
+    return [png.readUInt32BE(16), png.readUInt32BE(20)];
+  };
+  for (const viewport of ["mobile", "desktop"]) {
+    expect(await size(`a-part-of-a-long-page-${viewport}`)).toEqual([300, 100]);
+    expect(await size(`a-part-that-renders-again-${viewport}`)).toEqual([300, 50]);
+  }
+  const dialog = "a-dialog-half-as-high-as-the-screen-on-a-long-page";
+  expect(await size(`${dialog}-mobile`)).toEqual([200, 844 / 2]);
+  expect(await size(`${dialog}-desktop`)).toEqual([200, 768 / 2]);
+  // Only that test: the next one shows the whole page.
+  expect(await size("the-whole-page-after-a-part-mobile")).toEqual([390, expect.any(Number)]);
+});
+
 describe("the screenshots of a run", () => {
   const screenshots = file("images/__screenshots__");
   const one = `${screenshots}/sizes.test.ts/a-small-image-mobile.png`;
