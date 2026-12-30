@@ -41,14 +41,20 @@ test("a dialog half as high as the screen, on a long page", async () => {
   screenshotOf(page.getByRole("dialog"));
 });
 
+// What it is each time that a screenshot looks for the part.
+const margins = new Set<string>();
+
 test("a part on a page with a margin of its own", async () => {
   await renderServer({ url: "/" });
-  document.documentElement.style.marginTop = "32px";
-  show();
-  screenshotOf(page.getByRole("region", { name: "Part" }));
+  const { style } = document.documentElement;
+  style.marginTop = "32px";
+  const part = show();
+  screenshotOf(() => {
+    margins.add(style.marginTop);
+    return part;
+  });
 });
 
-test("keeps that margin", () => {
-  expect(document.documentElement.style.marginTop).toBe("32px");
-  document.documentElement.style.marginTop = "";
+test("puts that margin back", () => {
+  expect([...margins]).toEqual(["32px"]);
 });
