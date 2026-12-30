@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parseAst, type Plugin, type ResolvedConfig, type Rolldown, Visitor } from "vite";
+import { parseAst, type Plugin, type ResolvedConfig, type Rolldown } from "vite";
 import { CLIENT, ENTRY } from "../page/browser-entries.ts";
 import { APP, type Environments } from "./environments.ts";
 import { toRunnerModule } from "./runner-module.ts";
@@ -166,8 +166,10 @@ export default { base, ...${JSON.stringify({ entries, modules })} };`;
       for (const id of ofWorker) {
         const { importedIds, dynamicallyImportedIds } = this.getModuleInfo(id)!;
         for (const imported of [...importedIds, ...dynamicallyImportedIds]) {
+          // To ask about a module is slow, and most of them are imported many times.
+          if (ofWorker.has(imported) || imported === PRELOAD_HELPER) continue;
           // Not one that is external.
-          if (this.getModuleInfo(imported) && imported !== PRELOAD_HELPER) ofWorker.add(imported);
+          if (this.getModuleInfo(imported)) ofWorker.add(imported);
         }
       }
     },
@@ -237,20 +239,18 @@ function importWithinWorker(bundle: Rolldown.OutputBundle): void {
   const directory = path.posix.dirname(worker.fileName);
   let name = "__inWorker";
   while (worker.code.includes(name)) name += "_";
-  let { code } = worker;
-  new Visitor({
-    ImportExpression({ start, end, source }) {
-      const specifier =
-        source.type === "TemplateLiteral" ? source.quasis[0]!.value.cooked : literalOf(source);
-      const index = indexOf.get(path.posix.join(directory, String(specifier)));
-      if (index === undefined) return;
+  // Not by its syntax: to parse a chunk of megabytes takes seconds. These names have a hash in them, so
+  // there is nothing else that looks like one.
+  const code = worker.code.replaceAll(
+    /\bimport\(\s*(["'`])([^"'`$\\]+)\1\s*\)/g,
+    (whole, _, specifier: string) => {
+      const index = indexOf.get(path.posix.join(directory, specifier));
+      if (index === undefined) return whole;
       const call = `${name}(${index})`;
       // As long as it was: the source map is right for what comes after it.
-      if (call.length <= end - start) {
-        code = code.slice(0, start) + call.padEnd(end - start) + code.slice(end);
-      }
+      return call.length <= whole.length ? call.padEnd(whole.length) : whole;
     },
-  }).visit(parseAst(worker.code));
+  );
   if (code === worker.code) return;
   const self = JSON.stringify(`./${path.posix.basename(worker.fileName)}`);
   const own = `function ${name}(i){return ${name}[i]??=import(${self}).then([${loads.join()}][i])}`;
