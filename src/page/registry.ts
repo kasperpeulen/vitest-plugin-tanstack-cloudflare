@@ -23,6 +23,8 @@ export interface Registry {
   page: OpenPage | undefined;
   /** Loads the fonts of the CSS that is there, before the app renders. Only with screenshots. */
   loadFonts?: () => Promise<void>;
+  /** Finds what the screenshots of this test show, when that is not the whole page. */
+  screenshotOf?: (() => Element) | undefined;
 }
 
 export const registryGlobal = "__tanstack_cloudflare__";

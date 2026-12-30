@@ -85,8 +85,12 @@ function endAnimations(): void {
 }
 
 // The height of the page at the height of the viewport, the larger of the two.
+// A part that fits in the viewport needs no more: a dialog can be as high as
+// the viewport, and would else depend on how long the page behind it is.
 function measureHeight(frame: HTMLElement, height: number): number {
   frame.style.height = `${height}px`;
+  const findPart = registry.screenshotOf;
+  if (findPart && findPart().getBoundingClientRect().bottom <= height) return height;
   return Math.max(height, document.documentElement.scrollHeight, document.body.scrollHeight);
 }
 
@@ -123,6 +127,24 @@ async function sizeViewport({ width, height }: typeof mobile): Promise<void> {
   }
 }
 
+async function compare(name: string): Promise<void> {
+  if (!registry.screenshotOf) {
+    await expect.soft(page).toMatchScreenshot(name);
+    return;
+  }
+  const part = registry.screenshotOf();
+  // On a whole pixel. What is above it can end halfway one, and a change there
+  // would then change how the part is drawn, and its size.
+  const { top } = part.getBoundingClientRect();
+  const { style } = document.documentElement;
+  style.marginTop = `${Math.floor(top) - top}px`;
+  try {
+    await expect.soft(part).toMatchScreenshot(name);
+  } finally {
+    style.marginTop = "";
+  }
+}
+
 function fullName(task: { name: string; suite?: { name: string } }): string {
   return task.suite?.name ? `${fullName(task.suite)} ${task.name}` : task.name;
 }
@@ -136,7 +158,7 @@ afterEach(async ({ task }) => {
   try {
     for (const viewport of viewports) {
       await sizeViewport(viewport);
-      await expect.soft(page).toMatchScreenshot(`${fullName(task)} ${viewport.name}`);
+      await compare(`${fullName(task)} ${viewport.name}`);
     }
   } finally {
     await page.viewport(mobile.width, mobile.height);
