@@ -65,7 +65,7 @@ test("a screenshot of a part has its size, whatever is around it", async () => {
   const directory = file("parts/__screenshots__");
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const { code, output } = await run("parts", "-u");
-  expect(output).toMatch(/Tests +4 passed/);
+  expect(output).toMatch(/Tests +6 passed/);
   expect(code).toBe(0);
   const size = async (name: string) => {
     const png = await readFile(`${directory}/parts.test.ts/${name}.png`);

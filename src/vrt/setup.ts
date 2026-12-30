@@ -86,7 +86,8 @@ function endAnimations(): void {
 
 // The height of the page at the height of the viewport, the larger of the two.
 // A part that fits in the viewport needs no more: a dialog can be as high as
-// the viewport, and would else depend on how long the page behind it is.
+// the viewport, and would else depend on how long the page behind it is. The
+// page does not scroll to one further down: what sticks to the top would cover it.
 function measureHeight(frame: HTMLElement, height: number): number {
   frame.style.height = `${height}px`;
   const findPart = registry.screenshotOf;
@@ -136,12 +137,14 @@ async function compare(name: string): Promise<void> {
   // On a whole pixel. What is above it can end halfway one, and a change there
   // would then change how the part is drawn, and its size.
   const { top } = part.getBoundingClientRect();
-  const { style } = document.documentElement;
-  style.marginTop = `${Math.floor(top) - top}px`;
+  const root = document.documentElement;
+  const { marginTop } = root.style;
+  const margin = Number.parseFloat(getComputedStyle(root).marginTop);
+  root.style.marginTop = `${margin + Math.floor(top) - top}px`;
   try {
     await expect.soft(part).toMatchScreenshot(name);
   } finally {
-    style.marginTop = "";
+    root.style.marginTop = marginTop;
   }
 }
 

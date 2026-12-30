@@ -1,4 +1,4 @@
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { page, renderServer, screenshotOf } from "vitest-plugin-tanstack-cloudflare/test";
 
 /** A part of 300 by 100 pixels, far below the fold and not on a whole pixel. */
@@ -39,4 +39,16 @@ test("a dialog half as high as the screen, on a long page", async () => {
   document.body.append(dialog);
   dialog.showModal();
   screenshotOf(page.getByRole("dialog"));
+});
+
+test("a part on a page with a margin of its own", async () => {
+  await renderServer({ url: "/" });
+  document.documentElement.style.marginTop = "32px";
+  show();
+  screenshotOf(page.getByRole("region", { name: "Part" }));
+});
+
+test("keeps that margin", () => {
+  expect(document.documentElement.style.marginTop).toBe("32px");
+  document.documentElement.style.marginTop = "";
 });
